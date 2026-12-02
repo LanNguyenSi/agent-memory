@@ -47,6 +47,47 @@ agent-memory-sync/
 └── README.md
 ```
 
+### Where the data lives
+
+A sync touches three places: the local memory directory (`rootDir`), a
+disposable clone of the hub under the state directory, and the hub itself.
+The state directory also holds the lock, the offline queue, the base
+snapshot and the pre-apply snapshots.
+
+```mermaid
+flowchart TD
+    subgraph Local["Local machine"]
+        Root[("Memory directory<br/>rootDir: MEMORY.md, logs/")]
+        subgraph State["State directory<br/>stateDir, default rootDir/.agent-memory-sync/default"]
+            Lock["lock.json<br/>lock.ts"]
+            Base[("base/<br/>base snapshot")]
+            Queue[("queue/id/<br/>offline queue")]
+            Snaps[("snapshots/destination/id/<br/>pre-apply snapshots")]
+            Tmp[("tmp/label/<br/>temporary clone")]
+        end
+    end
+    Hub[("Hub repository<br/>remoteUrl, branch, repositorySubdir")]
+    Root -->|"collect syncPaths"| Tmp
+    Lock -.->|"held by run, watch, restore"| Tmp
+    Hub -->|"clone: git-client.ts"| Tmp
+    Tmp -->|"pull: merge against base,<br/>pre-apply snapshot, then write"| Root
+    Tmp -->|"push: commit and push"| Hub
+    Root -->|"remote unreachable or push failed"| Queue
+    Queue -->|"replayed by the next push"| Tmp
+    Tmp -->|"base advances"| Base
+    Root -->|"before overwrite or removal"| Snaps
+```
+
+In words: `run`, `watch` and `restore` first take `stateDir/lock.json`
+(`src/memory-sync/lock.ts`). A pull or push clones the hub into
+`stateDir/tmp/<label>` (`src/memory-sync/git-client.ts`), merges against
+the base snapshot in `stateDir/base`, and writes the result either to the
+local memory directory (pull, after a pre-apply snapshot under
+`stateDir/snapshots`) or to the hub (push). When the hub cannot be reached,
+or a push fails with a remote error, the local snapshot is stored under
+`stateDir/queue` and the next push replays it. The sequence diagram under
+[Sync flow](#6-sync-flow) shows the order of those steps.
+
 ### Module map
 
 - `src/main.ts`: creates the root program, registers the four subcommands, and maps a thrown error to its exit code.

@@ -1,7 +1,11 @@
 # memory-digest-cli
 
-A CLI tool that scans dated `YYYY-MM-DD.md` memory files and generates a
-digest of events, decisions, and insights.
+Agents that keep daily memory files accumulate pages of notes, and after a
+restart nobody wants to read all of them to learn what happened and what
+was decided. `memory-digest-cli` condenses the last few days of those
+files into one short digest of events, decisions, insights and open
+actions. It is for agents recovering context after a restart and for
+developers skimming daily logs.
 
 > **Internal tool: not published to npm.** This CLI is used from source
 > within this repo and is intentionally not a published package
@@ -13,8 +17,27 @@ digest of events, decisions, and insights.
 `memory-digest-cli` scans a directory of daily memory files
 (`YYYY-MM-DD.md`), extracts lines that look like events, decisions, or
 insights using marker-based heuristics, and renders a Markdown or JSON
-digest. It is useful for agents recovering context after a restart, and
-for developers skimming daily logs.
+digest. For two small daily files, `generate --dir <directory> --days 3`
+prints a digest like this excerpt (the full output also has a summary with
+counts per type; heading dates follow the machine's time zone):
+
+```markdown
+# Memory Digest
+
+**Period:** 2026-12-01 - 2026-12-02
+
+## Insights
+
+### 2026-12-02
+
+💡 **[insight]** IMPORTANT: never edit the hub copy by hand. (50%)
+
+### 2026-12-01
+
+📝 **[action]** TODO: check the lock timeout on the laptop. (50%)
+🎯 **[decision]** Decided to keep the sync hub as a plain Git repository. (30%)
+✅ **[event]** Deployed the new queue replay to the staging machine. (30%)
+```
 
 ## Key features
 
