@@ -1,9 +1,14 @@
 # agent-memory-sync
 
-A CLI tool that syncs agent memory files across multiple machines via a
-central Git repository, with push, pull, full sync, inline conflict
-handling, offline queueing, cron-compatible scheduling, and dry-run
-previews.
+Agent memory files (`MEMORY.md`, daily logs) live on one machine. Once
+you run an agent on several machines, each machine's copy drifts, and the
+agent on one machine no longer knows what the agent on another learned.
+`agent-memory-sync` keeps those copies equal: every machine syncs a
+chosen set of files with one shared Git repository (the hub), merges
+changes three ways, and holds a conflict back on the machine that has it
+instead of overwriting a peer's work. It is a command line tool for
+whoever runs agents on more than one machine; there is no server to
+operate, only a Git remote.
 
 > **Internal tool: not published to npm.** This CLI is used from source
 > within this repo and is intentionally not a published package
@@ -12,15 +17,15 @@ previews.
 
 ## Overview
 
-`agent-memory-sync` keeps `MEMORY.md` and daily logs synchronized between
-machines through a shared Git repository, rather than a live network
-service. `run` performs a one-shot sync (or push/pull only, optionally on
-a schedule); `watch` pushes a debounced snapshot commit on every local
-edit for continuous backup; `restore` rolls a file or a whole destination
-back to a prior commit or local snapshot. A remote that is temporarily
+`run` performs a one-shot sync (or push/pull only, optionally on a
+schedule); `watch` pushes a debounced snapshot commit on every local edit
+for continuous backup; `restore` rolls a file or a whole destination back
+to a prior commit or local snapshot. A remote that is temporarily
 unreachable queues changes locally instead of failing; deletion guards and
 pre-apply snapshots protect against a destination being wiped by a bad
-sync.
+sync. [docs/architecture.md](docs/architecture.md#where-the-data-lives)
+has a diagram of how the local directory, the temporary clone, the hub,
+the lock and the offline queue fit together.
 
 ## Key features
 
