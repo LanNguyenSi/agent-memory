@@ -17,33 +17,20 @@ developers skimming daily logs.
 `memory-digest-cli` scans a directory of daily memory files
 (`YYYY-MM-DD.md`), extracts lines that look like events, decisions, or
 insights using marker-based heuristics, and renders a Markdown or JSON
-digest. Given two small daily files, `generate --dir <directory> --days 3`
-prints (progress messages go to stderr; the heading dates follow the
-machine's time zone, this run used `TZ=UTC`):
+digest. For two small daily files, `generate --dir <directory> --days 3`
+prints a digest like this excerpt (the full output also has a summary with
+counts per type; heading dates follow the machine's time zone):
 
 ```markdown
 # Memory Digest
 
-**Generated:** 2026-12-02T17:31:21.496Z
 **Period:** 2026-12-01 - 2026-12-02
-
-## Summary
-
-- **Total Insights:** 5
-- **Average Importance:** 38.0%
-
-**By Type:**
-- insight: 2
-- action: 1
-- decision: 1
-- event: 1
 
 ## Insights
 
 ### 2026-12-02
 
 💡 **[insight]** IMPORTANT: never edit the hub copy by hand. (50%)
-💡 **[insight]** Learned that a stale lock is taken over after thirty minutes. (30%)
 
 ### 2026-12-01
 
