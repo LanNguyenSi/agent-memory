@@ -2,6 +2,16 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-15T10:49:04Z, okf-staleness workflow re-synced from the okf-kit 0.29.0
+  template, so text a pull request controls (file names, messages) reaches the
+  job summary and the annotations only escaped; the pin moved from
+  okf-kit@0.18.0 to okf-kit@0.29.0. The two-bundle matrix deviation is kept.
+  Measured on this bundle before the change with
+  `okf-kit check --json --require-anchors packages/agent-memory-sync/docs/okf`:
+  at okf-kit@0.18.0, 0 errors, 0 warnings, 0 notices (exit 0); at
+  okf-kit@0.29.0, 0 errors, 4 warnings, 0 notices (exit 0). Difference by rule:
+  reserved-files-structure warnings 0 -> 4. No error is new.
+
 - 2026-10-13T19:30:31Z, re-pointed every citation into `run.ts`, `watch.ts` and
   `restore.ts` after the output-flag handling of the three commands moved
   into the shared `src/commands/cli-options.ts` (`colorFromCli`,
