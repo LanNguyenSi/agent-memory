@@ -442,6 +442,10 @@ interface KeywordHit {
 interface BlendedSearchResult {
   semantic: SemanticHit[];
   keyword: KeywordHit[];
+  // Whether the vector search answered, i.e. ranked at least one index row for
+  // this model. `semantic` can be empty although it did: rows of memories
+  // deleted since the last index run are ranked and then dropped.
+  answered: boolean;
 }
 
 // The keyword-path warning goes through the once-per-process flag shared with
@@ -465,7 +469,7 @@ async function runBlendedSearch(
   k: number,
   keywordEnabled: boolean,
 ): Promise<BlendedSearchResult> {
-  const empty: BlendedSearchResult = { semantic: [], keyword: [] };
+  const empty: BlendedSearchResult = { semantic: [], keyword: [], answered: false };
   const cfg = resolveProviderConfig({ autoDetectOllama: true });
   if (!cfg) return empty;
 
@@ -593,7 +597,7 @@ async function runBlendedSearch(
       }
     }
 
-    return { semantic, keyword };
+    return { semantic, keyword, answered: ranked.length > 0 };
   } finally {
     store.close();
   }
@@ -691,14 +695,7 @@ async function blendedSearch(
   k: number,
 ): Promise<BlendedSearchResult> {
   const cfg = loadKeywordConfig();
-  const { semantic, keyword } = await runBlendedSearch(
-    prompt,
-    memories,
-    memoryDir,
-    k,
-    cfg.enabled,
-  );
-  return { semantic, keyword };
+  return runBlendedSearch(prompt, memories, memoryDir, k, cfg.enabled);
 }
 
 module.exports = {

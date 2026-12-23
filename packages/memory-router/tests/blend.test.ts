@@ -561,6 +561,7 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
   const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
   const plainMem = fakeMemory('plain-mem');
   const toolMem = fakeMemory('tool-mem', { triggers: { tools: ['Bash'] } });
+  const toolMem2 = fakeMemory('tool-mem-2', { triggers: { tools: ['Bash'] } });
   const tool = { name: 'Bash', args: { command: 'ls' } };
   const topicKeyword = {
     memory: topicMem,
@@ -572,6 +573,7 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
     semantic: Record<string, number>;
     keyword?: (typeof topicKeyword)[];
     tool?: RouterContext['tool'];
+    maxHits?: number;
     expected: Array<[string, string]>;
   }> = [
     {
@@ -593,6 +595,16 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
       name: 'everything below the floor: a Tool Gate hit is still returned',
       semantic: { 'plain-mem': 0.2 },
       tool,
+      expected: [
+        ['tool-mem', 'tool'],
+        ['tool-mem-2', 'tool'],
+      ],
+    },
+    {
+      name: 'everything below the floor: Tool Gate hits stay capped at maxHits',
+      semantic: { 'plain-mem': 0.2 },
+      tool,
+      maxHits: 1,
       expected: [['tool-mem', 'tool']],
     },
     {
@@ -603,7 +615,7 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
     },
   ];
   for (const row of rows) {
-    const memories = [topicMem, plainMem, toolMem];
+    const memories = [topicMem, plainMem, toolMem, toolMem2];
     const ctx: RouterContext = {
       prompt: 'please review and merge this PR',
       memoryDir: NOVOCAB_DIR,
@@ -613,7 +625,7 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
       resolve(ctx, memories).some((h: GateHit) => h.memory.id === 'topic-mem'),
       `${row.name}: fixture sanity, topic-mem matches the Topic Gate`,
     );
-    const hits = await resolveBlended(ctx, memories, '/fake/dir', {}, {
+    const hits = await resolveBlended(ctx, memories, '/fake/dir', { maxHits: row.maxHits }, {
       semanticSearch: async (_p: string, ms: Memory[], d: string, k: number) => ({
         semantic: await fakeSemanticSearch(row.semantic)(_p, ms, d, k),
         keyword: row.keyword ?? [],

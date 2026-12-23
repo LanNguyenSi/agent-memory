@@ -603,6 +603,51 @@ test('below-floor search end-to-end: id keyword match -> only the keyword hit, t
   }
 });
 
+// The nearest rows of an outdated index can all belong to deleted memories:
+// the search then has no hit to deliver although it answered. An index emptied
+// of every row is the opposite case, a search that cannot answer.
+test('outdated index end-to-end: deleted memories on every top rank do not bring the topic-only fallback back, an emptied index does', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  const prompt = 'please review and merge this PR';
+  try {
+    const gone = [1, 2, 3, 4, 5].map((i) => `gone-${i}`);
+    for (const id of gone) writeMemory(dir, id, `old note ${id}`);
+    writeMemory(dir, 'workflow-memory', 'retarget the stacked branch base', 'review flow', [
+      'workflow',
+    ]);
+    await rebuildIndex(dir);
+    pinVectors(
+      dir,
+      { [prompt]: dir2(1) },
+      {
+        ...Object.fromEntries(gone.map((id) => [id, dir2(0.9)])),
+        'workflow-memory': dir2(0.1),
+      },
+    );
+    for (const id of gone) fs.rmSync(path.join(dir, `${id}.md`));
+    const memories = loadMemoriesFromDir(dir);
+    const ctx: RouterContext = { prompt, memoryDir: dir };
+    assert.deepEqual(
+      resolve(ctx, memories).map((h: GateHit) => h.memory.id),
+      ['workflow-memory'],
+      'fixture sanity: the remaining memory is a topic hit',
+    );
+    assert.deepEqual(await resolveBlended(ctx, memories, dir), []);
+
+    const store = openIndex({ path: indexPath(dir) });
+    try {
+      for (const e of store.listEntries()) store.remove(e.id);
+    } finally {
+      store.close();
+    }
+    assert.deepEqual(await resolveBlended(ctx, memories, dir), resolve(ctx, memories));
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // FTS syntax safety
 // ---------------------------------------------------------------------------

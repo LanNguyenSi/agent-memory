@@ -20,7 +20,7 @@ sources:
 
 `packages/memory-router/src/router.ts` exports three resolvers (`resolve`,
 `resolveConfidence`, `resolveBlended`; its `module.exports` at
-`packages/memory-router/src/router.ts:594-600`), and it is easy to assume
+`packages/memory-router/src/router.ts:601-607`), and it is easy to assume
 there is one canonical way memory-router combines gate hits. There is not:
 the call sites in the table below pick different resolvers, for different
 reasons, and the two dedup/ranking functions underneath them
@@ -59,7 +59,7 @@ Two things worth stating explicitly:
   CLI verb's `resolve(ctx, memories, { maxHits })` call
   (`packages/memory-router/src/cli.ts:789`), run whether or not
   `--semantic` is also passed, and `resolveBlended`'s own degraded
-  fallback when the semantic search is unavailable (`packages/memory-router/src/router.ts:363-367`, `resolve(ctx, memories, { maxHits })`;
+  fallback when the semantic search is unavailable (`packages/memory-router/src/router.ts:370-374`, `resolve(ctx, memories, { maxHits })`;
   since schema v4 a keyword-admitted memory may take the first slots ahead of that
   output (see score-blend-resolver.md)). That fallback shapes the
   `UserPromptSubmit` hook's injected context, MCP `memory_resolve`'s
@@ -70,7 +70,7 @@ Two things worth stating explicitly:
   `resolve()` calls override the gate set with `[toolGate]`
   (`rg -n 'gates:' packages/memory-router/src`): `PreToolUse`'s, and
   `resolveBlended`'s when the search ran and left nothing above the
-  relevance floor (`packages/memory-router/src/router.ts:366`).
+  relevance floor (`packages/memory-router/src/router.ts:373`).
 - `resolveConfidence` (`packages/memory-router/src/router.ts:70-91`) is the
   narrowest of the three resolvers this module exports: the Confidence
   Gate run in isolation, with its own `maxHits` default (`3`, vs.
@@ -91,7 +91,7 @@ every input hit, sort the survivors descending by score, and slice to
 path uses it directly to merge the sync gates' hits with the confidence
 gate's hits into one ranked list.
 
-`rankWithToolPrivilege` (`packages/memory-router/src/router.ts:571-592`),
+`rankWithToolPrivilege` (`packages/memory-router/src/router.ts:578-599`),
 called only from `resolveBlended`
 (`rg -n 'rankWithToolPrivilege\(' packages/memory-router/src`), starts
 from the same per-id "highest score wins" merge, but then partitions the
@@ -103,7 +103,7 @@ matched (a deterministic `1.0` hit) can be pushed out of the result by
 enough higher-scoring blend hits; under `rankWithToolPrivilege`, a
 blend-scored hit cannot displace it, because tool-matched hits are placed
 ahead of all other hits before the `maxHits` slice
-(`packages/memory-router/src/router.ts:588-591`).
+(`packages/memory-router/src/router.ts:595-598`).
 Attribution for a memory hit by both paths is unaffected by this
 difference (whichever hit has the higher score still wins the
 `gate`/`score`/`reason` fields, in both functions); what differs is which

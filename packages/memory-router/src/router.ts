@@ -132,7 +132,13 @@ interface KeywordSearchHit {
 
 type SearchOutcome =
   | SemanticSearchHit[]
-  | { semantic: SemanticSearchHit[]; keyword: KeywordSearchHit[] };
+  | {
+      semantic: SemanticSearchHit[];
+      keyword: KeywordSearchHit[];
+      // Whether the vector search answered at all (see BlendedSearchResult in
+      // src/embed/indexer.ts). Left out by fakes: then a hit means it did.
+      answered?: boolean;
+    };
 
 interface ResolveBlendedDeps {
   semanticSearch: (
@@ -243,14 +249,19 @@ async function resolveBlended(
   // predates the FTS table / has no FTS rows, or nothing matched - every
   // branch below is then inert.
   let keywordMatches: KeywordSearchHit[] = [];
+  // False when the search could not answer: no index, no provider, no row for
+  // this model, a caught error.
+  let semanticSearchRan = false;
   try {
     const outcome = await deps.semanticSearch(ctx.prompt, memories, memoryDir, searchK);
     if (Array.isArray(outcome)) {
       // Pre-keyword seam shape: bare array of semantic hits.
       semanticHits = outcome;
+      semanticSearchRan = outcome.length > 0;
     } else {
       semanticHits = outcome.semantic;
       keywordMatches = outcome.keyword;
+      semanticSearchRan = outcome.answered ?? outcome.semantic.length > 0;
     }
   } catch (err: unknown) {
     process.stderr.write(
@@ -266,10 +277,6 @@ async function resolveBlended(
   // here (rather than letting it into the blend at a near-zero weight)
   // means weak matches never enter the blend as if they were real ones.
   const semanticCandidateCount = semanticHits.length;
-  // The nearest-neighbour search has no threshold of its own, so a usable
-  // index always yields candidates. None at all means the search could not
-  // answer (no index, no provider, no row for this model, a caught error).
-  const semanticSearchRan = semanticCandidateCount > 0;
   if (retiredIds.size > 0) {
     // Demote retired project memories BEFORE the floor: the penalty comes
     // off the raw semantic score, so a retired memory must clear the floor

@@ -232,9 +232,9 @@ the degraded output is byte-identical to the pre-keyword behavior.
 
 A search that ran and found nothing above the relevance floor is not
 degraded: no memory fits the prompt, so no topic-only memory is returned,
-only keyword admissions and Tool Gate hits. The resolver tells the two apart
-by the raw candidates: a usable index always yields some, however weak, and
-a search that could not answer yields none. For a model without a calibrated
+only keyword admissions and Tool Gate hits. The search reports itself
+whether it answered, that is, whether it ranked any index row for the current
+model; rows of memories deleted since the last index run count too. For a model without a calibrated
 floor this means a floor that is too high leaves the prompt without semantic
 and topic hits; the stderr hint described under
 [Model-conditional relevance floor default](#model-conditional-relevance-floor-default)

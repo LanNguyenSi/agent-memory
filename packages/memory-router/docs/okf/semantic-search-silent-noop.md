@@ -25,16 +25,16 @@ sources:
 
 # Semantic search's silent-no-op contract, and its loud counterpart
 
-`semanticSearch()` (`packages/memory-router/src/embed/indexer.ts:669-680`)
+`semanticSearch()` (`packages/memory-router/src/embed/indexer.ts:673-684`)
 is designed to return `[]`, not throw, when a corpus is not set up for
 semantic search; since schema v4 it is a thin wrapper over the shared
 engine `runBlendedSearch()`
-(`packages/memory-router/src/embed/indexer.ts:461-600`) with the keyword
+(`packages/memory-router/src/embed/indexer.ts:465-604`) with the keyword
 path disabled, and the contract below covers the wrapper and its
 `blendedSearch()` sibling alike. Since schema v3 it scores each memory as
 the better of its document vector and its best body chunk, so it runs two
 KNN queries (`store.search` and `store.searchChunks`,
-`packages/memory-router/src/embed/indexer.ts:532-533`) and merges them by
+`packages/memory-router/src/embed/indexer.ts:536-537`) and merges them by
 id; both paths are covered by the same contract. Separately, a set of
 integrity and provenance checks in the same subsystem throw instead, and
 what an operator sees for such a throw depends on which caller invoked
@@ -45,10 +45,10 @@ The call sites below are the ones among the hits of
 `rg -n 'semanticSearch\b' packages/memory-router/src` at the time of
 writing (comments, imports, and the definition set aside):
 
-- `resolveBlended()` (`packages/memory-router/src/router.ts:247`), used by
+- `resolveBlended()` (`packages/memory-router/src/router.ts:256`), used by
   the `UserPromptSubmit` hook, MCP `memory_resolve`, and
   `memory-router eval`. Since schema v4 its default search entry point is
-  `blendedSearch()` (`packages/memory-router/src/embed/indexer.ts:687-702`),
+  `blendedSearch()` (`packages/memory-router/src/embed/indexer.ts:691-699`),
   which returns `{ semantic, keyword }` and shares one store open and one
   query embedding with the keyword pass.
 - `resolveConfidence()` (`packages/memory-router/src/router.ts:81`), used
@@ -71,12 +71,12 @@ for a KNN query that itself returns no rows:
 
 | # | Condition | Where checked | stderr |
 |---|---|---|---|
-| 1 | No embedding provider resolvable | `resolveProviderConfig` returns `null`, `packages/memory-router/src/embed/indexer.ts:469-470` | none |
-| 2 | Embedding index file does not exist on disk | `existsSync(idx)` is false, `packages/memory-router/src/embed/indexer.ts:473-480` | one line per process (`missingIndexWarned`, `packages/memory-router/src/embed/indexer.ts:474-475`) |
+| 1 | No embedding provider resolvable | `resolveProviderConfig` returns `null`, `packages/memory-router/src/embed/indexer.ts:473-474` | none |
+| 2 | Embedding index file does not exist on disk | `existsSync(idx)` is false, `packages/memory-router/src/embed/indexer.ts:477-484` | one line per process (`missingIndexWarned`, `packages/memory-router/src/embed/indexer.ts:478-479`) |
 | 3 | Index exists, nothing has ever been embedded into it, and no width is recorded yet (see the `lint --conflicts --semantic` note below) | `dimensions === null`, `packages/memory-router/src/embed/index-store.ts:1352` | none |
 | 4 | Index had entries, but all of them were later removed (the rebuild's removal loop, `packages/memory-router/src/embed/indexer.ts:313-316`, deletes each entry's vector row, `packages/memory-router/src/embed/index-store.ts:1015-1039`) | the vector table keeps its recorded width, so `search()` passes the `dimensions` guard and the KNN query returns no rows | none (`countEntriesWithStaleModel` is 0) |
 | 5 | Every row inside the KNN window carries a different model tag (or a pre-v2 `NULL` tag) than the caller's model: the window starts at `k` and widens x4 per retry up to sqlite-vec's 4096-row KNN ceiling (`MAX_KNN_K`), and the search stops early once the index is exhausted, so this needs at least that many stale rows nearer to the query than the nearest current-model row | model filter inside the widening loop, `packages/memory-router/src/embed/index-store.ts:1363-1385` (documents) and `:1415-1424` (chunks) | see below |
-| 6 | A returned hit's `id` is not in the caller's loaded-memories map (the memory was removed from disk since it was indexed) | `byId` filter, `packages/memory-router/src/embed/indexer.ts:557-576` | none |
+| 6 | A returned hit's `id` is not in the caller's loaded-memories map (the memory was removed from disk since it was indexed) | `byId` filter, `packages/memory-router/src/embed/indexer.ts:561-580` | none |
 
 A memory whose chunks are absent or all stale scores on its document
 vector alone: `searchChunks()` returns `[]` when the file has no chunk
@@ -86,10 +86,10 @@ path is silent by design. It can only ever lower the chunk contribution,
 never the document one, so it never produces an empty result on its own.
 
 Row 5 is the path that coincides with the stale-model line
-(`packages/memory-router/src/embed/indexer.ts:494-499`). That line is
+(`packages/memory-router/src/embed/indexer.ts:498-503`). That line is
 written the first time in a process that a call opens the index and finds
 at least one stale-model row in it (`staleModelWarned`,
-`packages/memory-router/src/embed/indexer.ts:495-496`), whether or not
+`packages/memory-router/src/embed/indexer.ts:499-500`), whether or not
 that call's results lost anything to the filter, and it reports a
 corpus-wide count, not which query was affected. Later calls in the same
 process stay silent, and a call that finds no stale rows does not use up
@@ -112,7 +112,7 @@ every other memory out of the top k.
 
 Row 1 is easy to misread as "operator never configured embeddings."
 `resolveProviderConfig({ autoDetectOllama: true })`
-(`packages/memory-router/src/embed/indexer.ts:469`,
+(`packages/memory-router/src/embed/indexer.ts:473`,
 `packages/memory-router/src/embed/provider.ts:199-223`) auto-detects a
 local Ollama endpoint when no provider is set explicitly and no
 `OPENAI_API_KEY` is present
@@ -125,10 +125,10 @@ an explicit misconfiguration.
 The schema v4 keyword pass follows the same silent-no-op contract and
 adds no new way for the search to fail: `semanticSearch()` never runs it
 (the wrapper passes `keywordEnabled: false`,
-`packages/memory-router/src/embed/indexer.ts:669-680`), in
+`packages/memory-router/src/embed/indexer.ts:673-684`), in
 `blendedSearch()` any throw from the whole pass degrades to an empty
 keyword list with one stderr line per process
-(`packages/memory-router/src/embed/indexer.ts:583-593`), the store-level
+(`packages/memory-router/src/embed/indexer.ts:587-597`), the store-level
 FTS reads degrade their own errors to empty results and write one visible
 stderr line too (`warnFtsFailed` plus the shared once-per-process flag
 `warnKeywordPathOnce`,
@@ -191,17 +191,17 @@ from `rg -n 'throw ' packages/memory-router/src/embed/index-store.ts packages/me
 - Fresh-query dimension mismatch, thrown by `putCachedQuery`
   (`packages/memory-router/src/embed/index-store.ts:1325-1329`, message
   starting `cached embedding dimension`), which `semanticSearch` calls at
-  `packages/memory-router/src/embed/indexer.ts:524`, before `search()` at
-  `packages/memory-router/src/embed/indexer.ts:532`.
+  `packages/memory-router/src/embed/indexer.ts:528`, before `search()` at
+  `packages/memory-router/src/embed/indexer.ts:536`.
 - `search()`'s own query-dimension check
   (`packages/memory-router/src/embed/index-store.ts:1353-1357`) and
   `searchChunks()`'s identical one
   (`packages/memory-router/src/embed/index-store.ts:1410-1414`), reached
   only when the query vector came from the query cache
-  (`packages/memory-router/src/embed/indexer.ts:502`), since a freshly
+  (`packages/memory-router/src/embed/indexer.ts:506`), since a freshly
   embedded vector meets `putCachedQuery`'s check first.
 - Embed-call failure: `embedBatch()` rejects, and
-  `packages/memory-router/src/embed/indexer.ts:521-523` catches it and
+  `packages/memory-router/src/embed/indexer.ts:525-527` catches it and
   rethrows it wrapped by `describeEmbedError`.
 
 `upsert`'s throws (`packages/memory-router/src/embed/index-store.ts:976-995`)
@@ -211,16 +211,16 @@ this path: `semanticSearch()` does not write.
 
 ### What each caller does with them
 
-- `resolveBlended()` (`packages/memory-router/src/router.ts:246-259`)
+- `resolveBlended()` (`packages/memory-router/src/router.ts:255-270`)
   catches any throw from the search and degrades to `resolve()`
-  (`packages/memory-router/src/router.ts:363-367`). The returned hits equal
+  (`packages/memory-router/src/router.ts:370-374`). The returned hits equal
   the unconfigured case: see [docs/scoring.md "Degradation and the Tool
   Gate"](../scoring.md#degradation-and-the-tool-gate), pinned by the
   tests at `packages/memory-router/tests/blend.test.ts:449` (a thrown
   search) and `packages/memory-router/tests/blend.test.ts:473` (no
   index/provider). stderr does not equal it either: the catch prints the
   error class plus its machine-readable code through `errorSummary`
-  (`packages/memory-router/src/router.ts:257`), never the message, because this
+  (`packages/memory-router/src/router.ts:268`), never the message, because this
   is the blend path a prompt runs through and a message here can quote
   prompt-derived text (see `packages/memory-router/src/error-summary.ts`, pinned
   by `packages/memory-router/tests/router-error-hygiene.test.ts`). The
