@@ -45,7 +45,7 @@ The call sites below are the ones among the hits of
 `rg -n 'semanticSearch\b' packages/memory-router/src` at the time of
 writing (comments, imports, and the definition set aside):
 
-- `resolveBlended()` (`packages/memory-router/src/router.ts:243`), used by
+- `resolveBlended()` (`packages/memory-router/src/router.ts:247`), used by
   the `UserPromptSubmit` hook, MCP `memory_resolve`, and
   `memory-router eval`. Since schema v4 its default search entry point is
   `blendedSearch()` (`packages/memory-router/src/embed/indexer.ts:687-702`),
@@ -211,16 +211,16 @@ this path: `semanticSearch()` does not write.
 
 ### What each caller does with them
 
-- `resolveBlended()` (`packages/memory-router/src/router.ts:242-255`)
+- `resolveBlended()` (`packages/memory-router/src/router.ts:246-259`)
   catches any throw from the search and degrades to `resolve()`
-  (`packages/memory-router/src/router.ts:361`). The returned hits equal
+  (`packages/memory-router/src/router.ts:363-367`). The returned hits equal
   the unconfigured case: see [docs/scoring.md "Degradation and the Tool
   Gate"](../scoring.md#degradation-and-the-tool-gate), pinned by the
   tests at `packages/memory-router/tests/blend.test.ts:449` (a thrown
   search) and `packages/memory-router/tests/blend.test.ts:473` (no
   index/provider). stderr does not equal it either: the catch prints the
   error class plus its machine-readable code through `errorSummary`
-  (`packages/memory-router/src/router.ts:253`), never the message, because this
+  (`packages/memory-router/src/router.ts:257`), never the message, because this
   is the blend path a prompt runs through and a message here can quote
   prompt-derived text (see `packages/memory-router/src/error-summary.ts`, pinned
   by `packages/memory-router/tests/router-error-hygiene.test.ts`). The

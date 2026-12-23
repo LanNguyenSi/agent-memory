@@ -87,6 +87,36 @@ test('user-prompt-submit emits no stdout when no hits', () => {
   assert.equal(stdout, '');
 });
 
+// The preload makes the resolver throw, so a prompt that reaches it leaves the
+// "memory resolution failed" line: its absence proves that no resolution, and
+// with it no embedding request, was started.
+test('user-prompt-submit: a background-task notification is not resolved, a typed prompt quoting one is', () => {
+  const block =
+    '<task-notification>\n<status>completed</status>\n<summary>merge PR 42</summary>\n</task-notification>';
+  const rows: Array<[name: string, prompt: string, resolved: boolean]> = [
+    ['notification', block, false],
+    ['notification with surrounding whitespace', `\n  ${block}\n`, false],
+    ['text before the block', `merge PR 42\n${block}`, true],
+    ['text after the block', `${block}\nmerge PR 42`, true],
+    ['opening tag only', '<task-notification> merge PR 42', true],
+    ['closing tag only', 'merge PR 42 </task-notification>', true],
+  ];
+  for (const [name, prompt, resolved] of rows) {
+    const { stdout, stderr, code } = runHook(
+      'user-prompt-submit.js',
+      { prompt },
+      {
+        nodeArgs: ['--require', PRELOAD],
+        env: { MEMORY_ROUTER_TEST_STUB_EXPORT: 'resolveBlended' },
+      },
+    );
+    assert.equal(code, 0, name);
+    assert.equal(stdout, '', name);
+    if (resolved) assert.match(stderr, /memory resolution failed/, name);
+    else assert.equal(stderr, '', name);
+  }
+});
+
 test('pre-tool-use emits hookSpecificOutput for git push --force', () => {
   const { stdout, code } = runHook('pre-tool-use.js', {
     tool_name: 'Bash',

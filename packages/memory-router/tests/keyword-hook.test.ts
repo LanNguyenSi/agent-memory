@@ -1,10 +1,9 @@
 // Hook-level contract for the keyword path: with MEMORY_ROUTER_KEYWORD=off
 // the UserPromptSubmit hook's stdout (and stderr) must be BYTE-IDENTICAL to
-// (a) the same hook with the path on but no keyword match, and (b) the base
-// commit's behavior - which for this degraded (everything-below-the-floor)
-// fixture is the pinned pre-blend topic-only injection: exactly one flat
-// 1.00 topic hit. With a keyword match and the path on, the output is (by
-// design) NOT identical: the keyword-admitted memory is injected first.
+// the same hook with the path on but no keyword match. In this fixture every
+// semantic candidate is below the floor, so both runs inject nothing although
+// one memory shares a topic word with the prompt. With a keyword match and
+// the path on, exactly the keyword-admitted memory is injected.
 //
 // No network: every prompt is a query-cache hit (the vectors below were
 // seeded into the index by this file), so the hook never embeds.
@@ -80,7 +79,7 @@ function runHook(
   return { stdout: res.stdout ?? '', stderr: res.stderr ?? '', code: res.status ?? -1 };
 }
 
-test('keyword path is off-switch byte-identical at the hook boundary (on/no-match and base behavior alike)', async () => {
+test('keyword path is off-switch byte-identical at the hook boundary and a topic match alone injects nothing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-router-keyword-hook-'));
   const savedEnv: Record<string, string | undefined> = {
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -111,7 +110,7 @@ test('keyword path is off-switch byte-identical at the hook boundary (on/no-matc
     // Seed the query cache so the hook resolves both prompts without any
     // embedding HTTP call, and pin every document vector near-orthogonal
     // to the query so the semantic path is silent (everything below the
-    // pinned 0.99 floor) and the run degrades.
+    // pinned 0.99 floor).
     const store = openIndex({
       path: indexPath(dir),
       meta: { provider: 'openai', model: MODEL },
@@ -141,35 +140,12 @@ test('keyword path is off-switch byte-identical at the hook boundary (on/no-matc
       onNoMatch.stderr,
       'hook stderr must be byte-identical too',
     );
-    assert.ok(off.stdout.length > 0, 'the degraded topic hit is injected in both runs');
-
-    // (b) off vs the base commit: the base behavior for this fixture is
-    // exactly the degraded topic-only injection - the workflow memory at
-    // the flat pre-blend 1.00 score, nothing else.
-    const parsed = JSON.parse(off.stdout) as {
-      hookSpecificOutput: { hookEventName: string; additionalContext: string };
-    };
-    assert.equal(parsed.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
-    const ctx2 = parsed.hookSpecificOutput.additionalContext;
-    assert.match(ctx2, /Stacked PR base/);
-    assert.match(ctx2, /topic · 1\.00/);
-    assert.ok(
-      !/4e7729ab/.test(ctx2),
-      'the keyword memory must NOT leak into the off run at all',
-    );
-    assert.ok(
-      !/keyword/.test(ctx2),
-      'no keyword attribution may appear with the switch off',
-    );
-    assert.equal(
-      (ctx2.match(/### /g) ?? []).length,
-      1,
-      'exactly one memory block: the untouched degraded topic output',
-    );
+    // (b) the search ran and found nothing above the floor: the workflow
+    // memory matches by topic only and must not be injected.
+    assert.equal(off.stdout, '');
 
     // (c) sanity that the path is actually live when on: the id token
-    // in the prompt admits the task memory (degraded path: keyword first,
-    // then the topic hit).
+    // in the prompt admits the task memory, and only that one.
     const onMatch = runHook(dir, MATCH_PROMPT, { MEMORY_ROUTER_KEYWORD: 'on' });
     assert.equal(onMatch.code, 0);
     assert.notEqual(onMatch.stdout, off.stdout, 'the keyword match must change the ON output');
@@ -182,10 +158,7 @@ test('keyword path is off-switch byte-identical at the hook boundary (on/no-matc
     // surface, not injected text), so the distinguishable gate label is
     // what the hook output can and must show.
     assert.match(ctxOn, /keyword · \d/);
-    assert.ok(
-      ctxOn.indexOf('Task memory') < ctxOn.indexOf('Stacked PR base'),
-      'the keyword-admitted memory takes the first slot ahead of the topic-only output',
-    );
+    assert.ok(!ctxOn.includes('Stacked PR base'), 'no topic-only memory next to it');
   } finally {
     restore();
     restoreEnv();

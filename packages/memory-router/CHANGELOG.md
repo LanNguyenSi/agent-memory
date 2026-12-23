@@ -6,6 +6,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **A topic match alone no longer selects a memory while the semantic search works.** `resolveBlended` (the `UserPromptSubmit` hook, MCP `memory_resolve` and `eval`) returned memories that share only a topic word with the prompt, both as fillers next to semantic hits and, at a flat `1.00`, when every semantic candidate was below the relevance floor. A topic match is now only a boost for a memory the semantic or keyword path selected; keyword admissions and Tool Gate hits are unchanged. Without an index or provider, or after a search error, the topic-only fallback works as before. With an embedding model that has no calibrated floor, a floor that is too high now leaves such a prompt without topic hits too; the existing stderr hint names the model and the override. Measured on a production corpus (45 golden prompts, bge-m3 at the 0.78 floor): precision 0.384 to 0.481, recall 0.737 to 0.727, MRR 0.732 to 0.724, negative controls 11/13 to 12/13, mean injection 5,482 to 4,065 bytes. Pinned by `tests/blend.test.ts`.
+
+### Fixed
+
+- **The `UserPromptSubmit` hook injects nothing for background-task notifications.** Claude Code fires the hook for these automatic messages too, and their ids, paths and summaries matched memories by wording only: over 60 sessions they caused 88 % of all injected text, and none of 60 sampled hits was rated useful. A message that starts with `<task-notification>` and ends with `</task-notification>` (surrounding whitespace aside) is now skipped before any embedding request; a typed prompt that quotes such a block between other text is resolved as usual. Pinned by `tests/hooks.test.ts`.
+
 ### Security
 
 - **cross-spawn 7.1.2 in every lockfile.** Lockfile-only update from 7.0.6 for GHSA-ghv9-86vm-4v8m (critical; command injection on Windows when spawning batch files). No direct dependency or code changed.

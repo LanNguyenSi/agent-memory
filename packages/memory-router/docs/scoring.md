@@ -11,7 +11,7 @@ for the headline defaults this document backs.
 | Signal | What it is | Role in the blend |
 |------|--------|---------------|
 | **Semantic score** | sqlite-vec cosine similarity between the prompt and the memory's vectors: `max(document vector, best body chunk)` (see below) | The dominant signal, when an embedding index + provider are available. A score below the relevance floor (`MEMORY_ROUTER_BLEND_MIN_SEMANTIC`, model/provider-conditional default, see [Calibration](../README.md#calibration)) is dropped before it can enter the blend at all |
-| **Topic boost** | Keyword dictionary mapped to memory `topics:` | A boost added on top of whatever else fires for that memory, not a standalone full-score hit |
+| **Topic boost** | Keyword dictionary mapped to memory `topics:` | A boost for a memory the semantic or keyword path selected. It selects a memory by itself only when the semantic search is unavailable (see [Degradation and the Tool Gate](#degradation-and-the-tool-gate)) |
 | **Recency modifier** | Exponential decay on the memory file's mtime | A small tie-breaker: a more recently touched memory ranks slightly higher, all else equal |
 | **Type modifier** | Memory `type` (`feedback` weighted highest) | A small tie-breaker |
 | **Retired marker** (`status: retired`, project memories only) | The memory's own frontmatter, set by the operator | Subtracts `MEMORY_ROUTER_BLEND_RETIRED_PENALTY` (default `0.05`) from the semantic score before the relevance floor, so a retired memory needs a stronger match to appear and ranks lower when it does. See [Retired project memories](#retired-project-memories) |
@@ -31,7 +31,8 @@ until `memory-router index <dir>` is run once against them (see
 [commands.md](commands.md#building-the-embedding-index)).
 
 A memory with neither a semantic score (once the relevance floor is
-applied) nor a topic match contributes nothing and is excluded. Blend
+applied) nor a keyword admission is excluded; a topic match does not change
+that. Blend
 weights are overridable via the `MEMORY_ROUTER_BLEND_*` env namespace
 (`MEMORY_ROUTER_BLEND_TOPIC_BOOST`, `MEMORY_ROUTER_BLEND_RECENCY_WEIGHT`,
 `MEMORY_ROUTER_BLEND_RECENCY_HALFLIFE_DAYS`,
@@ -87,14 +88,14 @@ Which input wins:
   boost is added afterwards, as for any memory. At the defaults the penalty
   (0.05) and the topic boost (0.05) are equal, so a retired memory with a
   topic match ranks where it would without the marker, unless its semantic
-  match fell under `floor + penalty`: then only the topic match is left and
-  it is a topic-only candidate (a small score, after every semantic hit).
-  The topic gate itself is not changed by the marker.
+  match fell under `floor + penalty`: then it is not returned, because a topic
+  match alone selects nothing. The topic gate itself is not changed by the
+  marker.
 - **Keyword admission.** A memory admitted by an exact id token (gate
   `keyword`) is not demoted: typing the id of a retired memory still finds
   it.
-- **Degraded mode** (no index, no provider, search error, nothing above the
-  floor) runs the topic/tool-only `resolve()` path with no scoring, so the
+- **Degraded mode** (no index, no provider, search error) runs the
+  topic/tool-only `resolve()` path with no scoring, so the
   marker does nothing there.
 - **Env.** `MEMORY_ROUTER_BLEND_RETIRED_PENALTY` unset, empty or whitespace
   uses the default; a valid number wins, including `0` (demotion off, the
@@ -204,9 +205,10 @@ below-floor cosine that kept it out of the blend is never lifted or
 blended. A memory that already has an above-floor semantic hit and also
 matches an id token keeps gate `confidence` and gains `keywordBoost`
 (`MEMORY_ROUTER_KEYWORD_BOOST`, default `0.02`) plus the keyword reason.
-In the degraded case (no semantic hits at all) admitted keyword memories
-take the first slots ahead of the topic-only output, which is otherwise
-unchanged.
+When no memory is above the floor, admitted keyword memories are returned
+without topic-only memories next to them. In the degraded case (search
+unavailable) they take the first slots ahead of the topic-only output, which
+is otherwise unchanged.
 
 Env knobs (separate from the `MEMORY_ROUTER_BLEND_*` namespace; invalid
 values fall back to defaults): `MEMORY_ROUTER_KEYWORD=off` disables the
@@ -218,9 +220,8 @@ process (`docs/okf/semantic-search-silent-noop.md`).
 
 ## Degradation and the Tool Gate
 
-Without an embedding index or a resolvable embedding provider, on a
-semantic-search failure, or when every semantic-search hit for a prompt
-falls below the relevance floor, the blend degrades to exactly the same
+Without an embedding index or a resolvable embedding provider, or on a
+semantic-search failure, the blend degrades to exactly the same
 output the old topic-only resolver (`resolve()`) would produce: the same
 memories, in the same order, at the same flat `1.0` score. Since schema
 v4 there is one exception on top of that output: keyword admissions for
@@ -228,6 +229,16 @@ the prompt (see [The keyword gate](#the-keyword-gate-schema-v4)) take the
 first slots, and the topic-only output follows, deduplicated and still
 capped at `--max-hits`. With no admissions (or `MEMORY_ROUTER_KEYWORD=off`)
 the degraded output is byte-identical to the pre-keyword behavior.
+
+A search that ran and found nothing above the relevance floor is not
+degraded: no memory fits the prompt, so no topic-only memory is returned,
+only keyword admissions and Tool Gate hits. The resolver tells the two apart
+by the raw candidates: a usable index always yields some, however weak, and
+a search that could not answer yields none. For a model without a calibrated
+floor this means a floor that is too high leaves the prompt without semantic
+and topic hits; the stderr hint described under
+[Model-conditional relevance floor default](#model-conditional-relevance-floor-default)
+names that case.
 
 Separately, the **Tool Gate** (`PreToolUse` hook, against memory
 `triggers.command_pattern` and `triggers.tools`) stays a deterministic,

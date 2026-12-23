@@ -121,11 +121,14 @@ combined into one score per memory, deduped by memory id (highest score
 wins), and capped at N (default 5), with a deterministic Tool Gate hit
 (`PreToolUse`, against `triggers.command_pattern`/`triggers.tools`)
 always privileged into that cap ahead of blend-scored memories. Without
-a usable embedding index/provider, the blend degrades to the same output
-the old topic-only resolver would produce, with one schema v4 exception:
-memories admitted by the keyword gate (an identifier token from the
-prompt, e.g. a task id, matching the FTS5 keyword index) take the first
-slots. The keyword path
+a usable embedding index/provider, or when the search fails, the blend
+degrades to the same output the old topic-only resolver would produce.
+While the semantic search works, a topic match only boosts a memory the
+semantic or keyword path selected; it never selects one by itself, so a
+prompt that nothing matches above the relevance floor gets no topic-only
+memories. In both cases memories admitted by the keyword gate (an
+identifier token from the prompt, e.g. a task id, matching the FTS5 keyword
+index) take the first slots. The keyword path
 is bounded by design: an admitted memory enters the blend at the floor
 edge (`minSemanticScore + 0.01`, plus the usual topic, type and recency
 modifiers), a below-floor cosine is never lifted or blended, and
@@ -201,6 +204,15 @@ Both binaries consume Claude-Code's hook stdin contract and emit
 on stdout. See [docs/scoring.md](docs/scoring.md#embedding-provider) for
 the ongoing per-prompt cost once an embedding index/provider are
 configured, and how to fall back to the topic-only path.
+
+#### Messages the `UserPromptSubmit` hook skips
+
+Claude Code also fires `UserPromptSubmit` for the message that reports a
+finished background task. The hook injects nothing for it and sends no
+embedding request. A message counts as one when, surrounding whitespace
+aside, it starts with `<task-notification>` and ends with
+`</task-notification>`; a typed prompt that quotes such a block between other
+text is resolved as usual.
 
 #### What the `UserPromptSubmit` hook injects, and how much
 

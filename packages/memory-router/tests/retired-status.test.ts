@@ -176,7 +176,7 @@ test('retired: a strong match (clears floor + penalty) stays in the result, demo
   near(byId(hits, 'old-setup').score, 0.56 - DEFAULT_PENALTY + PROJECT_TYPE_BONUS + RECENCY_WEIGHT);
 });
 
-test('retired: a result made only of demoted-away retired hits degrades to the topic-only path like any other empty semantic result', async () => {
+test('retired: a result made only of demoted-away retired hits is empty, like any other result below the floor', async () => {
   const hits = await resolveBlended(NO_TOPIC, [retired('old-setup')], '/fake', {}, {
     semanticSearch: search({ 'old-setup': 0.52 }),
   });
@@ -237,7 +237,7 @@ test('retired: the widened result is cut back to the normal pool width, so a can
 
 // --- retired + topic match: what wins ---------------------------------------
 
-test('retired + topic match: the topic boost is added on top of the demoted score (penalty and boost cancel at the defaults), the topic match alone keeps a weak retired memory a topic-only candidate', async () => {
+test('retired + topic match: the topic boost is added on top of the demoted score (penalty and boost cancel at the defaults), the topic match alone does not keep a weak retired memory', async () => {
   const topics = ['workflow'] as MemoryFrontmatter['topics'];
   const rt = retired('old-setup', { topics });
   const plain = mem('plain');
@@ -258,14 +258,12 @@ test('retired + topic match: the topic boost is added on top of the demoted scor
   });
   assert.deepEqual(ids(beaten), ['plain', 'old-setup']);
 
-  // Weak semantic match: the semantic part is gone, the topic match remains.
+  // Weak semantic match: the penalty takes it below the floor, and the topic
+  // match cannot select it.
   const weak = await resolveBlended(TOPIC_CTX, [rt, plain], '/fake', {}, {
     semanticSearch: search({ 'old-setup': 0.52, plain: 0.9 }),
   });
-  assert.deepEqual(ids(weak), ['plain', 'old-setup']);
-  const topicOnly = byId(weak, 'old-setup');
-  assert.equal(topicOnly.gate, 'topic');
-  near(topicOnly.score, TOPIC_BOOST + PROJECT_TYPE_BONUS + RECENCY_WEIGHT);
+  assert.deepEqual(ids(weak), ['plain']);
 });
 
 // --- the penalty env: each input on its own ---------------------------------
@@ -327,7 +325,7 @@ test('retired penalty env: a negative value falls back to the default (a negativ
 
 // --- paths the penalty deliberately does not touch --------------------------
 
-test('retired: the degraded topic-only path (no semantic hit at all) is unchanged, a topic-matching retired memory is still returned', async () => {
+test('retired: the degraded topic-only path (search unavailable) is unchanged, a topic-matching retired memory is still returned', async () => {
   const rt = retired('old-setup', { topics: ['workflow'] as MemoryFrontmatter['topics'] });
   const hits = await resolveBlended(TOPIC_CTX, [rt], '/fake', {}, {
     semanticSearch: search({}),

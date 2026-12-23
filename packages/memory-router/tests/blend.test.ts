@@ -535,8 +535,8 @@ test('resolveBlended: without an index/provider (real semanticSearch, no deps ov
 // src/gates/confidence.ts) drops a semantic-search hit BEFORE it can enter
 // the blend at all, applied before the degradation guard above: a
 // sub-floor cosine match is noise, not a real signal, so a prompt whose
-// only "matches" are all sub-floor must degrade to the deterministic
-// topic-only path rather than blend near-zero-relevance scores in. The
+// only "matches" are all sub-floor must return none of them rather than
+// blend near-zero-relevance scores in. The
 // tests below exercise floor-filtering MECHANICS against the pinned value;
 // the conditional-default RESOLUTION is covered in tests/confidence.test.ts.
 
@@ -554,29 +554,77 @@ test('resolveBlended: relevance floor drops every sub-floor semantic hit (negati
   );
 });
 
-test('resolveBlended: sub-floor semantic score plus a topic match degrades to EXACTLY the sync-only resolve() output (the floor filters the semantic signal out before it can blend)', async () => {
-  const withTopic = fakeMemory('with-topic', { topics: ['workflow'] });
-  const ctx: RouterContext = {
-    prompt: 'please review and merge this PR',
-    memoryDir: NOVOCAB_DIR,
+// The search ran, so the Topic Gate may boost but never select. The opposite
+// case, a search that could not run, keeps the topic-only fallback and is
+// pinned by the degradation tests above.
+test('resolveBlended: when the semantic search ran, a topic match alone never selects a memory', async () => {
+  const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
+  const plainMem = fakeMemory('plain-mem');
+  const toolMem = fakeMemory('tool-mem', { triggers: { tools: ['Bash'] } });
+  const tool = { name: 'Bash', args: { command: 'ls' } };
+  const topicKeyword = {
+    memory: topicMem,
+    idTerms: ['4e7729ab'],
+    bm25: -1,
   };
-  const hits = await resolveBlended(ctx, [withTopic], '/fake/dir', {}, {
-    // Below the default 0.5 floor: this hit must be filtered out before the
-    // blend runs, so the ONLY surviving signal is the Topic Gate match —
-    // the same degraded path a semantic-search failure/no-index takes.
-    semanticSearch: fakeSemanticSearch({ 'with-topic': 0.2 }),
-  });
-  assert.deepEqual(
-    hits,
-    resolve(ctx, [withTopic], { maxHits: 5 }),
-    'a sub-floor semantic hit must degrade to byte-identical resolve() output, not a blended (near-zero-semantic) score',
-  );
-  assert.equal(hits[0].gate, 'topic');
-  assert.equal(
-    hits[0].score,
-    1.0,
-    `expected the flat pre-blend topic score once the sub-floor semantic hit is filtered out, got ${hits[0].score}`,
-  );
+  const rows: Array<{
+    name: string;
+    semantic: Record<string, number>;
+    keyword?: (typeof topicKeyword)[];
+    tool?: RouterContext['tool'];
+    expected: Array<[string, string]>;
+  }> = [
+    {
+      name: 'its own cosine is below the floor, nothing else matches',
+      semantic: { 'topic-mem': 0.2 },
+      expected: [],
+    },
+    {
+      name: 'only another memory was a candidate, below the floor',
+      semantic: { 'plain-mem': 0.2 },
+      expected: [],
+    },
+    {
+      name: 'another memory is above the floor',
+      semantic: { 'plain-mem': 0.6, 'topic-mem': 0.2 },
+      expected: [['plain-mem', 'confidence']],
+    },
+    {
+      name: 'everything below the floor: a Tool Gate hit is still returned',
+      semantic: { 'plain-mem': 0.2 },
+      tool,
+      expected: [['tool-mem', 'tool']],
+    },
+    {
+      name: 'everything below the floor: a keyword admission is still returned',
+      semantic: { 'plain-mem': 0.2 },
+      keyword: [topicKeyword],
+      expected: [['topic-mem', 'keyword']],
+    },
+  ];
+  for (const row of rows) {
+    const memories = [topicMem, plainMem, toolMem];
+    const ctx: RouterContext = {
+      prompt: 'please review and merge this PR',
+      memoryDir: NOVOCAB_DIR,
+      tool: row.tool,
+    };
+    assert.ok(
+      resolve(ctx, memories).some((h: GateHit) => h.memory.id === 'topic-mem'),
+      `${row.name}: fixture sanity, topic-mem matches the Topic Gate`,
+    );
+    const hits = await resolveBlended(ctx, memories, '/fake/dir', {}, {
+      semanticSearch: async (_p: string, ms: Memory[], d: string, k: number) => ({
+        semantic: await fakeSemanticSearch(row.semantic)(_p, ms, d, k),
+        keyword: row.keyword ?? [],
+      }),
+    });
+    assert.deepEqual(
+      hits.map((h: GateHit) => [h.memory.id, h.gate]),
+      row.expected,
+      row.name,
+    );
+  }
 });
 
 test('resolveBlended: a candidate present only via a (floor-permitted) zero semantic score is labeled gate="confidence" with a non-empty reason, never a phantom "topic" gate hit with an empty reason', async () => {

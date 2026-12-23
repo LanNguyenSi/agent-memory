@@ -20,7 +20,7 @@ sources:
 
 `packages/memory-router/src/router.ts` exports three resolvers (`resolve`,
 `resolveConfidence`, `resolveBlended`; its `module.exports` at
-`packages/memory-router/src/router.ts:596-602`), and it is easy to assume
+`packages/memory-router/src/router.ts:594-600`), and it is easy to assume
 there is one canonical way memory-router combines gate hits. There is not:
 the call sites in the table below pick different resolvers, for different
 reasons, and the two dedup/ranking functions underneath them
@@ -38,7 +38,7 @@ allocate result slots differently.
 
 The two hook callers also differ in how they render their hits, not only in
 which resolver produced them: `UserPromptSubmit` renders through
-`renderHitsBudgeted` (`packages/memory-router/src/hooks/user-prompt-submit.ts:65`,
+`renderHitsBudgeted` (`packages/memory-router/src/hooks/user-prompt-submit.ts:77`,
 `packages/memory-router/src/render.ts:399`), which injects short memories
 whole and long ones as description + matching chunk + path (a long
 `type: feedback` memory's excerpt also carries its `How to apply` paragraph
@@ -59,17 +59,18 @@ Two things worth stating explicitly:
   CLI verb's `resolve(ctx, memories, { maxHits })` call
   (`packages/memory-router/src/cli.ts:789`), run whether or not
   `--semantic` is also passed, and `resolveBlended`'s own degraded
-  fallback (`packages/memory-router/src/router.ts:361-362`, `resolve(ctx, memories, { maxHits })`;
+  fallback when the semantic search is unavailable (`packages/memory-router/src/router.ts:363-367`, `resolve(ctx, memories, { maxHits })`;
   since schema v4 a keyword-admitted memory may take the first slots ahead of that
   output (see score-blend-resolver.md)). That fallback shapes the
   `UserPromptSubmit` hook's injected context, MCP `memory_resolve`'s
   result, and `memory-router eval`'s scored output on every degraded run
   (see [score-blend-resolver.md](score-blend-resolver.md) in this bundle
   for the branches), and `packages/memory-router/tests/blend.test.ts:473`
-  pins that degraded output equal to `resolve()`'s own. `PreToolUse`'s
-  `{ gates: [toolGate] }` is the only `resolve()` call that overrides the
-  gate set (`rg -n 'gates:' packages/memory-router/src` finds it and no
-  other at the time of writing).
+  pins that degraded output equal to `resolve()`'s own. Two
+  `resolve()` calls override the gate set with `[toolGate]`
+  (`rg -n 'gates:' packages/memory-router/src`): `PreToolUse`'s, and
+  `resolveBlended`'s when the search ran and left nothing above the
+  relevance floor (`packages/memory-router/src/router.ts:366`).
 - `resolveConfidence` (`packages/memory-router/src/router.ts:70-91`) is the
   narrowest of the three resolvers this module exports: the Confidence
   Gate run in isolation, with its own `maxHits` default (`3`, vs.
@@ -90,7 +91,7 @@ every input hit, sort the survivors descending by score, and slice to
 path uses it directly to merge the sync gates' hits with the confidence
 gate's hits into one ranked list.
 
-`rankWithToolPrivilege` (`packages/memory-router/src/router.ts:573-594`),
+`rankWithToolPrivilege` (`packages/memory-router/src/router.ts:571-592`),
 called only from `resolveBlended`
 (`rg -n 'rankWithToolPrivilege\(' packages/memory-router/src`), starts
 from the same per-id "highest score wins" merge, but then partitions the
@@ -102,7 +103,7 @@ matched (a deterministic `1.0` hit) can be pushed out of the result by
 enough higher-scoring blend hits; under `rankWithToolPrivilege`, a
 blend-scored hit cannot displace it, because tool-matched hits are placed
 ahead of all other hits before the `maxHits` slice
-(`packages/memory-router/src/router.ts:590-593`).
+(`packages/memory-router/src/router.ts:588-591`).
 Attribution for a memory hit by both paths is unaffected by this
 difference (whichever hit has the higher score still wins the
 `gate`/`score`/`reason` fields, in both functions); what differs is which
@@ -111,7 +112,7 @@ memories make the final cut.
 This split matters for MCP `memory_resolve`, which builds `ctx` with an
 optional `tool` next to the prompt
 (`packages/memory-router/src/mcp/server.ts:118-126`). The `UserPromptSubmit`
-hook (`packages/memory-router/src/hooks/user-prompt-submit.ts:41`) and
+hook (`packages/memory-router/src/hooks/user-prompt-submit.ts:53`) and
 `memory-router eval` (`packages/memory-router/src/eval/runner.ts:389`)
 build `ctx` with no `tool` field. For a prompt that scored many memories
 highly while a pending command also matched a memory, the Tool Gate hit

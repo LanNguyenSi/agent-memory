@@ -562,10 +562,10 @@ test('two non-id rare words in one prompt: never queried, no admission (the remo
 });
 
 // ---------------------------------------------------------------------------
-// Degraded path end-to-end (router + search + store, no deps seam)
+// Everything below the floor, end-to-end (router + search + store, no deps seam)
 // ---------------------------------------------------------------------------
 
-test('degraded path end-to-end: silent semantic path + id keyword match -> keyword hit first, then the exact topic-only output', async () => {
+test('below-floor search end-to-end: id keyword match -> only the keyword hit, the topic-only memory is not added', async () => {
   const dir = tmpDir();
   const stub = stubFetch();
   try {
@@ -575,7 +575,7 @@ test('degraded path end-to-end: silent semantic path + id keyword match -> keywo
     ]);
     await rebuildIndex(dir);
     // Every vector ~orthogonal to the query: every semantic score lands
-    // well below the pinned 0.78 floor -> degraded path.
+    // well below the pinned 0.78 floor.
     pinVectors(
       dir,
       { 'please review and merge this PR 4e7729ab': dir2(1) },
@@ -592,16 +592,11 @@ test('degraded path end-to-end: silent semantic path + id keyword match -> keywo
     assert.equal(hits[0].gate, 'keyword');
     assert.match(hits[0].reason, /keyword match \(id: 4e7729ab\)/);
 
-    const topicOnly = resolve(ctx, memories, { maxHits: 5 });
     assert.ok(
-      topicOnly.some((h: GateHit) => h.memory.id === 'workflow-memory'),
+      resolve(ctx, memories).some((h: GateHit) => h.memory.id === 'workflow-memory'),
       'fixture sanity: the workflow memory is a topic hit',
     );
-    assert.deepEqual(
-      hits.slice(1),
-      topicOnly.filter((h: GateHit) => h.memory.id !== 'task-memory'),
-      'the remaining slots are exactly today degraded topic-only output, deduplicated',
-    );
+    assert.equal(hits.length, 1, 'the topic match alone must not add the workflow memory');
   } finally {
     stub.restore();
     fs.rmSync(dir, { recursive: true, force: true });

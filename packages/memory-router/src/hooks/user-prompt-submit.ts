@@ -18,6 +18,15 @@ interface HookInput {
   cwd?: string;
 }
 
+// Claude Code also fires UserPromptSubmit for the message that reports a
+// finished background task. Nobody typed it, and its text (ids, paths, a
+// result summary) matches memories by wording only.
+function isTaskNotification(prompt: unknown): boolean {
+  if (typeof prompt !== 'string') return false;
+  const text = prompt.trim();
+  return text.startsWith('<task-notification>') && text.endsWith('</task-notification>');
+}
+
 async function main(): Promise<void> {
   // CLI short-circuit: print the version and exit before touching stdin.
   // Tooling that probes installed binaries with `<bin> --version` (e.g.
@@ -30,6 +39,9 @@ async function main(): Promise<void> {
 
   const raw = await readStdin();
   const input: HookInput = raw ? (JSON.parse(raw) as HookInput) : {};
+
+  // Before the corpus is loaded and before any embedding request.
+  if (isTaskNotification(input.prompt)) return;
 
   const memoryDir = process.env.MEMORY_ROUTER_DIR;
   if (!memoryDir) {
