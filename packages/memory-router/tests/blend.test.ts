@@ -559,10 +559,10 @@ test('resolveBlended: relevance floor drops every sub-floor semantic hit (negati
   );
 });
 
-// The search ran, so the Topic Gate may boost but never select. The opposite
-// case, a search that could not run, keeps the topic-only fallback and is
-// pinned by the degradation tests above.
-test('resolveBlended: when the semantic search ran, a topic match alone never selects a memory', async () => {
+// Once the search ran, the Topic Gate may boost but never select. Without a
+// search it selects as before, next to the Tool Gate (last row; the
+// topic-only half of the fallback is pinned by the degradation tests above).
+test('resolveBlended: a topic match alone selects a memory only when the semantic search did not run, a Tool Gate hit always does', async () => {
   const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
   const plainMem = fakeMemory('plain-mem');
   const toolMem = fakeMemory('tool-mem', { triggers: { tools: ['Bash'] } });
@@ -617,6 +617,16 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
       semantic: { 'plain-mem': 0.2 },
       keyword: [topicKeyword],
       expected: [['topic-mem', 'keyword']],
+    },
+    {
+      name: 'no search result at all: the topic match, then the Tool Gate hits',
+      semantic: {},
+      tool,
+      expected: [
+        ['topic-mem', 'topic'],
+        ['tool-mem', 'tool'],
+        ['tool-mem-2', 'tool'],
+      ],
     },
   ];
   for (const row of rows) {
