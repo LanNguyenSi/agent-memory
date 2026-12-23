@@ -72,7 +72,7 @@ branches that leave `semanticHits` empty, read from
 
 1. `deps.semanticSearch(...)` returns no semantic hits - the seam's
    result is either a bare `[]` (pre-v4 shape, kept for test doubles) or a
-   `{ semantic: [], keyword }` outcome from `blendedSearch()`
+   `{ semantic: [], keyword, answered }` outcome from `blendedSearch()`
    (`packages/memory-router/src/router.ts:256-263`); the conditions under
    which the semantic half is empty are listed in
    [semantic-search-silent-noop.md](semantic-search-silent-noop.md).

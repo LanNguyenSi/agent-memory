@@ -648,6 +648,37 @@ test('outdated index end-to-end: deleted memories on every top rank do not bring
   }
 });
 
+// The smallest index that can still answer: one memory, found through its
+// chunk row alone because its document row carries no model.
+test('single chunk row end-to-end: a below-floor answer keeps the topic-only memory out', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  const prompt = 'please review and merge this PR';
+  try {
+    writeMemory(dir, 'workflow-memory', 'retarget the stacked branch base', 'review flow', [
+      'workflow',
+    ]);
+    await rebuildIndex(dir);
+    pinVectors(dir, { [prompt]: dir2(1) }, { 'workflow-memory': dir2(0.1) });
+    const raw = new Database(indexPath(dir));
+    try {
+      raw.prepare('UPDATE entries SET model = NULL').run();
+    } finally {
+      raw.close();
+    }
+    const memories = loadMemoriesFromDir(dir);
+    const { semantic } = await blendedSearch(prompt, memories, dir, 5);
+    assert.equal(semantic.length, 1, 'fixture sanity: exactly one ranked row');
+    assert.ok(semantic[0].chunk, 'fixture sanity: ranked through its chunk');
+    const ctx: RouterContext = { prompt, memoryDir: dir };
+    assert.equal(resolve(ctx, memories).length, 1, 'fixture sanity: a topic hit');
+    assert.deepEqual(await resolveBlended(ctx, memories, dir), []);
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // FTS syntax safety
 // ---------------------------------------------------------------------------

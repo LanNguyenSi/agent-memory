@@ -87,6 +87,7 @@ function fakeSearch(
   k: number,
 ) => Promise<{
   semantic: { memory: Memory; score: number }[];
+  answered: boolean;
   keyword: {
     memory: Memory;
     idTerms: string[];
@@ -97,6 +98,7 @@ function fakeSearch(
     semantic: memories
       .filter((m) => scoresById[m.id] !== undefined)
       .map((m) => ({ memory: m, score: scoresById[m.id] })),
+    answered: Object.keys(scoresById).length > 0,
     keyword: keyword.map((c) => ({
       memory: memories.find((m) => m.id === c.id)!,
       idTerms: c.idTerms,
@@ -354,7 +356,7 @@ test('empty prompt: resolveBlended returns [] without consulting the search laye
   const hits = await resolveBlended({}, [fakeMemory('a')], '/fake/dir', {}, {
     semanticSearch: async () => {
       called = true;
-      return { semantic: [], keyword: [] };
+      return { semantic: [], keyword: [], answered: false };
     },
   });
   assert.deepEqual(hits, []);

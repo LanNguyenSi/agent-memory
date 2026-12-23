@@ -341,6 +341,7 @@ test('retired: an id-token keyword admission is not demoted (typing the exact id
     semanticSearch: async (_p: string, memories: Memory[]) => ({
       semantic: [{ memory: memories[1], score: 0.9 }],
       keyword: [{ memory: memories[0], idTerms: ['4e7729ab'], bm25: -2 }],
+      answered: true,
     }),
   });
   const kw = byId(hits, 'old-setup');

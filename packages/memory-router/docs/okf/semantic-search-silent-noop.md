@@ -49,7 +49,7 @@ writing (comments, imports, and the definition set aside):
   the `UserPromptSubmit` hook, MCP `memory_resolve`, and
   `memory-router eval`. Since schema v4 its default search entry point is
   `blendedSearch()` (`packages/memory-router/src/embed/indexer.ts:691-699`),
-  which returns `{ semantic, keyword }` and shares one store open and one
+  which returns `{ semantic, keyword, answered }` and shares one store open and one
   query embedding with the keyword pass.
 - `resolveConfidence()` (`packages/memory-router/src/router.ts:81`), used
   by `memory-router test --semantic`.

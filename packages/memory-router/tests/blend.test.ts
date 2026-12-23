@@ -519,6 +519,11 @@ test('resolveBlended: without an index/provider (real semanticSearch, no deps ov
       oldHits,
       'the degraded blend must be byte-identical to resolve() (ids, scores, reasons, and load-order), not just same-membership',
     );
+    assert.deepEqual(
+      (await resolveBlended(ctx, memories, dir, { maxHits: 2 })).map((h: GateHit) => h.memory.id),
+      ['m0', 'm1'],
+      'a cap other than the default reaches the degraded path',
+    );
     for (const h of blendedHits) {
       assert.equal(h.score, 1.0, 'degraded mode must use the flat pre-blend topic score, no modifiers');
     }
@@ -626,10 +631,11 @@ test('resolveBlended: when the semantic search ran, a topic match alone never se
       `${row.name}: fixture sanity, topic-mem matches the Topic Gate`,
     );
     const hits = await resolveBlended(ctx, memories, '/fake/dir', { maxHits: row.maxHits }, {
-      semanticSearch: async (_p: string, ms: Memory[], d: string, k: number) => ({
-        semantic: await fakeSemanticSearch(row.semantic)(_p, ms, d, k),
-        keyword: row.keyword ?? [],
-      }),
+      // Both result shapes of the seam: the bare array without keyword hits.
+      semanticSearch: async (p: string, ms: Memory[], d: string, k: number) => {
+        const semantic = await fakeSemanticSearch(row.semantic)(p, ms, d, k);
+        return row.keyword ? { semantic, keyword: row.keyword, answered: true } : semantic;
+      },
     });
     assert.deepEqual(
       hits.map((h: GateHit) => [h.memory.id, h.gate]),

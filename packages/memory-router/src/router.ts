@@ -136,8 +136,8 @@ type SearchOutcome =
       semantic: SemanticSearchHit[];
       keyword: KeywordSearchHit[];
       // Whether the vector search answered at all (see BlendedSearchResult in
-      // src/embed/indexer.ts). Left out by fakes: then a hit means it did.
-      answered?: boolean;
+      // src/embed/indexer.ts). Required: an empty `semantic` does not tell.
+      answered: boolean;
     };
 
 interface ResolveBlendedDeps {
@@ -261,7 +261,7 @@ async function resolveBlended(
     } else {
       semanticHits = outcome.semantic;
       keywordMatches = outcome.keyword;
-      semanticSearchRan = outcome.answered ?? outcome.semantic.length > 0;
+      semanticSearchRan = outcome.answered;
     }
   } catch (err: unknown) {
     process.stderr.write(
