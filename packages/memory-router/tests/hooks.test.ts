@@ -93,13 +93,14 @@ test('user-prompt-submit emits no stdout when no hits', () => {
 test('user-prompt-submit: a background-task notification is not resolved, a typed prompt quoting one is', () => {
   const block =
     '<task-notification>\n<status>completed</status>\n<summary>merge PR 42</summary>\n</task-notification>';
-  const rows: Array<[name: string, prompt: string, resolved: boolean]> = [
+  const rows: Array<[name: string, prompt: string | undefined, resolved: boolean]> = [
     ['notification', block, false],
     ['notification with surrounding whitespace', `\n  ${block}\n`, false],
     ['text before the block', `merge PR 42\n${block}`, true],
     ['text after the block', `${block}\nmerge PR 42`, true],
     ['opening tag only', '<task-notification> merge PR 42', true],
     ['closing tag only', 'merge PR 42 </task-notification>', true],
+    ['payload without a prompt', undefined, true],
   ];
   for (const [name, prompt, resolved] of rows) {
     const { stdout, stderr, code } = runHook(

@@ -385,7 +385,8 @@ floor.
 
 Once an embedding index exists and a provider resolves, the score-blend
 resolver queries it on every prompt sent through the `UserPromptSubmit`
-hook (not only when the deterministic gates stay silent): this is an
+hook (not only when the deterministic gates stay silent), except for the
+[messages the hook skips](../README.md#messages-the-userpromptsubmit-hook-skips): this is an
 ongoing per-prompt cost (OpenAI API calls) or local load (Ollama), and
 the prompt text itself leaves the machine to whichever endpoint is
 configured. Delete the index (`rm -rf <dir>/.memory-router`) to fall back

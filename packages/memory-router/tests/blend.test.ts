@@ -560,8 +560,8 @@ test('resolveBlended: relevance floor drops every sub-floor semantic hit (negati
 });
 
 // Once the search ran, the Topic Gate may boost but never select. Without a
-// search it selects as before, next to the Tool Gate (last row; the
-// topic-only half of the fallback is pinned by the degradation tests above).
+// search it selects as before, next to the Tool Gate (rows without a search
+// result; the topic-only half of the fallback is pinned by the degradation tests above).
 test('resolveBlended: a topic match alone selects a memory only when the semantic search did not run, a Tool Gate hit always does', async () => {
   const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
   const plainMem = fakeMemory('plain-mem');
@@ -573,9 +573,12 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
     idTerms: ['4e7729ab'],
     bm25: -1,
   };
+  const plainKeyword = { ...topicKeyword, memory: plainMem };
   const rows: Array<{
     name: string;
     semantic: Record<string, number>;
+    // Only read with `keyword`; the bare array carries no such field.
+    answered?: boolean;
     keyword?: (typeof topicKeyword)[];
     tool?: RouterContext['tool'];
     maxHits?: number;
@@ -628,6 +631,30 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
         ['tool-mem-2', 'tool'],
       ],
     },
+    {
+      name: 'everything below the floor: keyword admission first, then Tool Gate hits, capped together',
+      semantic: { 'plain-mem': 0.2 },
+      keyword: [plainKeyword],
+      tool,
+      maxHits: 2,
+      expected: [
+        ['plain-mem', 'keyword'],
+        ['tool-mem', 'tool'],
+      ],
+    },
+    {
+      name: 'search unavailable: keyword admission first, then topic and Tool Gate hits, capped together',
+      semantic: {},
+      answered: false,
+      keyword: [plainKeyword],
+      tool,
+      maxHits: 3,
+      expected: [
+        ['plain-mem', 'keyword'],
+        ['topic-mem', 'topic'],
+        ['tool-mem', 'tool'],
+      ],
+    },
   ];
   for (const row of rows) {
     const memories = [topicMem, plainMem, toolMem, toolMem2];
@@ -644,7 +671,7 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
       // Both result shapes of the seam: the bare array without keyword hits.
       semanticSearch: async (p: string, ms: Memory[], d: string, k: number) => {
         const semantic = await fakeSemanticSearch(row.semantic)(p, ms, d, k);
-        return row.keyword ? { semantic, keyword: row.keyword, answered: true } : semantic;
+        return row.keyword ? { semantic, keyword: row.keyword, answered: row.answered ?? true } : semantic;
       },
     });
     assert.deepEqual(

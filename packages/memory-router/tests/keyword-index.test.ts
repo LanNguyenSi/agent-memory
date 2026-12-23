@@ -648,6 +648,52 @@ test('outdated index end-to-end: deleted memories on every top rank do not bring
   }
 });
 
+// After a switch of the embedding model the vector rows are stale while the
+// keyword rows still match: the search did not answer, whatever else it found.
+test('index of another model end-to-end: the topic-only fallback stays, with and without a keyword match', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  const prompt = 'please review and merge this PR';
+  const idPrompt = `${prompt} 4e7729ab`;
+  try {
+    writeMemory(dir, 'task-memory', 'carry task 4e7729ab across branches', 'task tracker note');
+    writeMemory(dir, 'workflow-memory', 'retarget the stacked branch base', 'review flow', [
+      'workflow',
+    ]);
+    await rebuildIndex(dir);
+    pinVectors(dir, { [prompt]: dir2(1), [idPrompt]: dir2(1) });
+    const raw = new Database(indexPath(dir));
+    try {
+      raw.prepare('UPDATE entries SET model = NULL').run();
+      raw.prepare('UPDATE chunks SET model = NULL').run();
+    } finally {
+      raw.close();
+    }
+    const memories = loadMemoriesFromDir(dir);
+    const rows: Array<[prompt: string, expected: Array<[string, string]>]> = [
+      [prompt, [['workflow-memory', 'topic']]],
+      [
+        idPrompt,
+        [
+          ['task-memory', 'keyword'],
+          ['workflow-memory', 'topic'],
+        ],
+      ],
+    ];
+    for (const [text, expected] of rows) {
+      const hits = await resolveBlended({ prompt: text, memoryDir: dir }, memories, dir);
+      assert.deepEqual(
+        hits.map((h: GateHit) => [h.memory.id, h.gate]),
+        expected,
+        text,
+      );
+    }
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // The smallest index that can still answer: one ranked row, from either table.
 test('single index row end-to-end: a below-floor answer keeps the topic-only memory out', async () => {
   const prompt = 'please review and merge this PR';
