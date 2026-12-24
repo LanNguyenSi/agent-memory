@@ -155,8 +155,9 @@ Two rules apply to every scheduler below:
   inherit interactive shell exports (`PATH`, `OPENAI_API_KEY`,
   `MEMORY_ROUTER_*`). Pin `MEMORY_ROUTER_EMBED_PROVIDER` and
   `MEMORY_ROUTER_EMBED_MODEL` explicitly so the job matches the index's
-  recorded provider/model and does not fail with
-  `IndexProvenanceMismatchError` (see
+  recorded provider and model, and neither fails with
+  `IndexProvenanceMismatchError` (provider or dimension mismatch) nor
+  silently tags new rows under a different model that the hook ignores (see
   [docs/scoring.md](scoring.md#embedding-provider) for model-variable
   precedence).
 - **Avoid plaintext secrets in unit files.** The examples below show explicit
@@ -177,8 +178,9 @@ mkdir -p ~/Library/Logs/memory-router
 # Run from the agent-memory repository root:
 cp packages/memory-router/docs/launchd/com.memory-router.index.plist.template \
    ~/Library/LaunchAgents/com.memory-router.index.plist
-# Replace __NODE_BIN__, __MEMORY_ROUTER_BIN__, __MEMORY_DIR__, __EMBED_MODEL__,
-# and __USER_HOME__ with absolute paths (launchd does not expand ~ or $HOME).
+# Replace __NODE_BIN__, __MEMORY_ROUTER_BIN__, __MEMORY_DIR__, and
+# __USER_HOME__ with absolute paths (launchd does not expand ~ or $HOME),
+# and set __EMBED_MODEL__ to your model name.
 plutil -lint ~/Library/LaunchAgents/com.memory-router.index.plist
 launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.memory-router.index.plist
 ```
@@ -216,7 +218,6 @@ Description=Run memory-router index every 15 minutes
 [Timer]
 OnBootSec=2m
 OnUnitActiveSec=15m
-Persistent=true
 
 [Install]
 WantedBy=timers.target
@@ -231,8 +232,10 @@ systemctl --user list-timers memory-router-index.timer
 ```
 
 If `memory-router` is installed under a non-standard prefix (nvm, volta,
-Homebrew on Linux), replace `/usr/bin/env memory-router` with absolute paths
-to `node` and `memory-router`, or set `Environment=PATH=...`.
+Homebrew on Linux), replace `/usr/bin/env memory-router` with the absolute
+path to the `memory-router` command (or `node` plus the package's
+`dist/cli.js` — note that binary shims such as Volta's cannot be passed to
+`node` as a JS file), or set `Environment=PATH=...`.
 
 #### `cron`
 

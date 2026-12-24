@@ -23,9 +23,12 @@
     2. Replace every __PLACEHOLDER__ below with an absolute value — launchd
        does not expand `~` or `$HOME` inside a plist:
          __NODE_BIN__          Absolute path to node (e.g. /opt/homebrew/bin/node)
-         __MEMORY_ROUTER_BIN__ Absolute path to the memory-router CLI entry
-                               (e.g. /opt/homebrew/bin/memory-router, or
-                               /path/to/agent-memory/packages/memory-router/dist/cli.js)
+         __MEMORY_ROUTER_BIN__ Absolute path to the memory-router JS entry
+                               (e.g. /opt/homebrew/bin/memory-router when it
+                               symlinks to dist/cli.js, or
+                               /path/to/agent-memory/packages/memory-router/dist/cli.js;
+                               if you use a binary shim like Volta, invoke the
+                               shim directly without a leading __NODE_BIN__)
          __MEMORY_DIR__        Absolute path to the memory directory
                                (e.g. /Users/you/.claude/projects/YOURPROJECT/memory)
          __EMBED_MODEL__       Ollama model matching your hook/MCP config
@@ -74,8 +77,10 @@
     </array>
 
     <!-- launchd does not inherit your login shell PATH or env exports.
-         Keep provider and model aligned with your hook and MCP server to
-         avoid IndexProvenanceMismatchError. -->
+         Keep provider and model aligned with your hook and MCP server so the
+         job neither fails with IndexProvenanceMismatchError (provider or
+         dimension mismatch) nor silently tags new rows under a different
+         model that the hook ignores. -->
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
