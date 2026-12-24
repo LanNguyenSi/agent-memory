@@ -100,6 +100,11 @@ test('user-prompt-submit: a background-task notification is not resolved, a type
     ['text after the block', `${block}\nmerge PR 42`, true],
     ['opening tag only', '<task-notification> merge PR 42', true],
     ['closing tag only', 'merge PR 42 </task-notification>', true],
+    ['another tag before the block', `<b>merge</b> ${block}`, true],
+    ['another tag after the block', `${block} <b>merge</b>`, true],
+    ['longer opening tag name', block.replace('<task-notification>', '<task-notification-log>'), true],
+    ['closing tag without the slash', block.replace('</task', '<task'), true],
+    ['text between two blocks', `${block} merge PR 42 ${block}`, false],
     ['payload without a prompt', undefined, true],
   ];
   for (const [name, prompt, resolved] of rows) {

@@ -532,6 +532,30 @@ test('resolveBlended: without an index/provider (real semanticSearch, no deps ov
   }
 });
 
+test('resolveBlended: a selected provider without credentials keeps the topic-only fallback', async () => {
+  const keys = ['MEMORY_ROUTER_EMBED_PROVIDER', 'OPENAI_API_KEY'] as const;
+  const prev = keys.map((k) => process.env[k]);
+  process.env.MEMORY_ROUTER_EMBED_PROVIDER = 'openai';
+  delete process.env.OPENAI_API_KEY;
+  try {
+    const withTopic = fakeMemory('with-topic', { topics: ['workflow'] });
+    const ctx: RouterContext = {
+      prompt: 'please review and merge this PR',
+      memoryDir: NOVOCAB_DIR,
+    };
+    const hits = await resolveBlended(ctx, [withTopic], '/fake/dir');
+    assert.deepEqual(
+      hits.map((h: GateHit) => [h.memory.id, h.gate]),
+      [['with-topic', 'topic']],
+    );
+  } finally {
+    keys.forEach((k, i) => {
+      if (prev[i] === undefined) delete process.env[k];
+      else process.env[k] = prev[i];
+    });
+  }
+});
+
 // --- Relevance floor ------------------------------------------------------
 //
 // MEMORY_ROUTER_BLEND_MIN_SEMANTIC (pinned to 0.5 for this whole file, see

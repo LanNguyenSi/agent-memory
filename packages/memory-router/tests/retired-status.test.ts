@@ -176,8 +176,9 @@ test('retired: a strong match (clears floor + penalty) stays in the result, demo
   near(byId(hits, 'old-setup').score, 0.56 - DEFAULT_PENALTY + PROJECT_TYPE_BONUS + RECENCY_WEIGHT);
 });
 
-test('retired: a result made only of demoted-away retired hits is empty, like any other result below the floor', async () => {
-  const hits = await resolveBlended(NO_TOPIC, [retired('old-setup')], '/fake', {}, {
+test('retired: a result made only of demoted-away retired hits is empty, like any other result below the floor, even with a topic match', async () => {
+  const rt = retired('old-setup', { topics: ['workflow'] as MemoryFrontmatter['topics'] });
+  const hits = await resolveBlended(TOPIC_CTX, [rt], '/fake', {}, {
     semanticSearch: search({ 'old-setup': 0.52 }),
   });
   assert.deepEqual(hits, []);

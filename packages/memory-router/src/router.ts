@@ -107,9 +107,9 @@ function dedupeAndRank(hits: GateHit[], maxHits: number): GateHit[] {
 //
 // The seam accepts BOTH result shapes: a bare array of semantic hits (the
 // pre-keyword shape every existing fake returns, treated as "no keyword
-// matches") and the blendedSearch result { semantic, keyword } that carries
-// the FTS keyword candidates (each an id-token match with its matched
-// tokens and best bm25) alongside the semantic hits.
+// matches") and the blendedSearch result { semantic, keyword, answered }: the
+// FTS keyword candidates (each an id-token match with its matched tokens and
+// best bm25) next to the semantic hits, and whether the search answered.
 interface SemanticSearchHit {
   memory: Memory;
   score: number;
@@ -463,7 +463,7 @@ async function resolveBlended(
       reasonParts.push(keywordReason(keywordOnly));
       gate = 'keyword';
       chunk = keywordChunkRef(keywordOnly);
-    } else if (hasSemanticHit) {
+    } else {
       // Only an above-floor SEMANTIC hit that also matches an id token is
       // boosted (exact-token evidence breaking the tie between two genuine
       // semantic matches). A candidate with an id match but NO semantic hit

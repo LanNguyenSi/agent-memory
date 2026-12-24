@@ -211,8 +211,8 @@ Claude Code also fires `UserPromptSubmit` for the message that reports a
 finished background task. The hook injects nothing for it and sends no
 embedding request. A message counts as one when, surrounding whitespace
 aside, it starts with `<task-notification>` and ends with
-`</task-notification>`; a typed prompt that quotes such a block between other
-text is resolved as usual.
+`</task-notification>`, whatever stands in between; a typed prompt with text
+before or after such a block is resolved as usual.
 
 #### What the `UserPromptSubmit` hook injects, and how much
 
