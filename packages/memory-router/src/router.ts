@@ -107,9 +107,9 @@ function dedupeAndRank(hits: GateHit[], maxHits: number): GateHit[] {
 //
 // The seam accepts BOTH result shapes: a bare array of semantic hits (the
 // pre-keyword shape every existing fake returns, treated as "no keyword
-// matches") and the blendedSearch result { semantic, keyword } that carries
-// the FTS keyword candidates (each an id-token match with its matched
-// tokens and best bm25) alongside the semantic hits.
+// matches") and the blendedSearch result { semantic, keyword, answered }: the
+// FTS keyword candidates (each an id-token match with its matched tokens and
+// best bm25) next to the semantic hits, and whether the search answered.
 interface SemanticSearchHit {
   memory: Memory;
   score: number;
@@ -132,7 +132,13 @@ interface KeywordSearchHit {
 
 type SearchOutcome =
   | SemanticSearchHit[]
-  | { semantic: SemanticSearchHit[]; keyword: KeywordSearchHit[] };
+  | {
+      semantic: SemanticSearchHit[];
+      keyword: KeywordSearchHit[];
+      // Whether the vector search answered at all (see BlendedSearchResult in
+      // src/embed/indexer.ts). Required: an empty `semantic` does not tell.
+      answered: boolean;
+    };
 
 interface ResolveBlendedDeps {
   semanticSearch: (
@@ -171,16 +177,15 @@ interface ResolveBlendedDeps {
 //   defaults (env-overridable; topicBoost/candidateK calibrated against the
 //   reference corpus, the relevance floor stays per-corpus — see
 //   src/gates/confidence.ts and README "Calibration").
-// A memory with neither a semantic score nor a topic match contributes
-// nothing and is excluded — the modifiers alone can never surface an
-// otherwise-silent memory, only shape the ranking of one some other signal
-// already selected.
+// A memory with neither an above-floor semantic score nor a keyword
+// admission is excluded: the topic boost and the modifiers can never surface
+// an otherwise-silent memory, only shape the ranking of one the semantic or
+// keyword path already selected.
 //
-// Degraded mode (post-hoc fix): when the semantic path
-// contributes NOTHING for this prompt, whether because no index/provider is
-// available (semanticSearch no-ops, see src/embed/indexer.ts), because of a
-// caught semantic-search error below, or because every candidate scored
-// below the relevance floor above, resolveBlended returns EXACTLY what
+// Degraded mode: when the semantic search is UNAVAILABLE for this prompt,
+// because no index/provider is available (semanticSearch no-ops, see
+// src/embed/indexer.ts) or because of a caught semantic-search error below,
+// resolveBlended returns EXACTLY what
 // resolve(ctx, memories, {maxHits}) (the old sync-only topic/tool path)
 // would: the same hits, the same flat 1.0 gate scores, the same load-order
 // ties. No topic boost, no recency/type modifier is applied in this case.
@@ -191,6 +196,11 @@ interface ResolveBlendedDeps {
 // real golden set (P/R/MRR regressed against the documented "identical to
 // today's topic-only degradation" acceptance criterion). See the pinned
 // regression test in tests/blend.test.ts.
+//
+// A search that RAN but left nothing above the relevance floor is not
+// degraded mode: it says that no memory fits the prompt, so a shared topic
+// word must not inject one anyway. Only keyword admissions and Tool Gate hits
+// are returned then.
 //
 // A semantic-search failure (network/API error) is caught here, not left to
 // the caller: the blend still returns topic-only scoring rather than
@@ -239,14 +249,19 @@ async function resolveBlended(
   // predates the FTS table / has no FTS rows, or nothing matched - every
   // branch below is then inert.
   let keywordMatches: KeywordSearchHit[] = [];
+  // False when the search could not answer: no index, no provider, no row for
+  // this model, a caught error.
+  let semanticSearchRan = false;
   try {
     const outcome = await deps.semanticSearch(ctx.prompt, memories, memoryDir, searchK);
     if (Array.isArray(outcome)) {
       // Pre-keyword seam shape: bare array of semantic hits.
       semanticHits = outcome;
+      semanticSearchRan = outcome.length > 0;
     } else {
       semanticHits = outcome.semantic;
       keywordMatches = outcome.keyword;
+      semanticSearchRan = outcome.answered;
     }
   } catch (err: unknown) {
     process.stderr.write(
@@ -260,12 +275,7 @@ async function resolveBlended(
   // src/gates/confidence.ts) BEFORE the degradation guard below. A
   // sub-floor cosine match is noise, not a real signal; filtering it out
   // here (rather than letting it into the blend at a near-zero weight)
-  // means a corpus/provider that only ever returns weak matches for a
-  // prompt degrades to the deterministic topic-only path instead of
-  // quietly blending in scores that were never a real match. A memory that
-  // also has an independent topic hit is unaffected by this filter — the
-  // filter only removes the SEMANTIC contribution, topic candidacy is
-  // evaluated separately below.
+  // means weak matches never enter the blend as if they were real ones.
   const semanticCandidateCount = semanticHits.length;
   if (retiredIds.size > 0) {
     // Demote retired project memories BEFORE the floor: the penalty comes
@@ -290,8 +300,8 @@ async function resolveBlended(
   // provider default instead — a value measured against bge-m3's cosine
   // band, not that model's own. A model with a systematically lower band
   // can silently lose its ENTIRE semantic path this way: every real
-  // candidate this run scored below the floor, so the run degrades to the
-  // topic-only path below with no indication why. Surface that once per
+  // candidate this run scored below the floor, so the run returns no
+  // semantic hit with no indication why. Surface that once per
   // process (see floorDropHintEmitted above), stderr only — never stdout,
   // so the hook's injected-context contract (tests/floor-drop-hint.test.ts)
   // stays byte-identical — and never behind a debug flag, since an operator
@@ -347,18 +357,21 @@ async function resolveBlended(
     admitted.map((a) => [a.memory.id, a]),
   );
 
-  // Semantic path contributed nothing (no index/provider, the caught error
-  // above, or every candidate falling below the relevance floor):
-  // degrade to EXACTLY the pre-blend sync-only resolver rather than running
-  // any topic-boost/recency/type scoring, see the module comment above this
-  // function for why. The one schema v4 exception: when the keyword gate
-  // admitted memories despite the silent semantic path, those take the
-  // FIRST slots (scored like floor-edge semantic hits with the usual topic
-  // boost and modifiers, best bm25 first) and the remaining slots get
-  // exactly the resolve() output today's degradation returns, deduplicated.
-  // With no admissions this branch is untouched pre-keyword behavior.
+  // Semantic path contributed nothing. Search unavailable (no index/provider
+  // or the caught error above): degrade to EXACTLY the pre-blend sync-only
+  // resolver rather than running any topic-boost/recency/type scoring, see
+  // the module comment above this function for why. Search ran and every
+  // candidate fell below the relevance floor: the same resolver without the
+  // Topic Gate. In both cases memories the keyword gate admitted despite the
+  // silent semantic path take the FIRST slots (scored like floor-edge
+  // semantic hits with the usual topic boost and modifiers, best bm25 first)
+  // and the remaining slots get that resolve() output, deduplicated.
   if (semanticHits.length === 0) {
-    const degraded = resolve(ctx, memories, { maxHits });
+    const degraded = resolve(
+      ctx,
+      memories,
+      semanticSearchRan ? { maxHits, gates: [toolGate] } : { maxHits },
+    );
     if (admitted.length === 0) return degraded;
     const degradedTopicHits: GateHit[] = topicGate.evaluate(ctx, memories);
     const degradedTopicById = new Map<string, GateHit>(
@@ -412,11 +425,9 @@ async function resolveBlended(
     keywordMatches.map((m) => [m.memory.id, m]),
   );
 
-  const candidateIds = new Set<string>([
-    ...semanticById.keys(),
-    ...topicById.keys(),
-    ...admittedById.keys(),
-  ]);
+  // Topic matches are deliberately no candidates of their own here: they only
+  // boost a memory the semantic or keyword path selected.
+  const candidateIds = new Set<string>([...semanticById.keys(), ...admittedById.keys()]);
   const byId = new Map(memories.map((m) => [m.id, m]));
   const now = Date.now();
 
@@ -428,23 +439,18 @@ async function resolveBlended(
     // .has(), not "score > 0": MEMORY_ROUTER_BLEND_MIN_SEMANTIC can be
     // overridden down to 0 (see the relevance-floor comment above and
     // envFloat's non-negative guard in src/gates/confidence.ts), which lets
-    // a genuine zero-score semantic hit survive the floor filter. Gating
-    // gate/reason attribution on "score > 0" would then mislabel that
-    // candidate as a phantom topic hit (gate: 'topic', reason: '') even
-    // though it has no topic match at all — it's semantic-originated (a
-    // real semanticById entry), just weighted zero.
+    // a genuine zero-score semantic hit survive the floor filter; "score > 0"
+    // would then leave that semantic-originated candidate without its reason.
     const hasSemanticHit = semanticById.has(id);
     const keywordOnly = admittedById.get(id);
     const semanticScore = hasSemanticHit
       ? (semanticById.get(id) as number)
-      : keywordOnly
-        ? weights.minSemanticScore + KEYWORD_ADMISSION_OFFSET
-        : 0;
+      : weights.minSemanticScore + KEYWORD_ADMISSION_OFFSET;
     const topicHit = topicById.get(id);
 
     const reasonParts: string[] = [];
     if (hasSemanticHit) reasonParts.push(`semantic match (score=${semanticScore.toFixed(2)})`);
-    let gate: GateHit['gate'] = hasSemanticHit ? 'confidence' : 'topic';
+    let gate: GateHit['gate'] = 'confidence';
     let keywordBoost = 0;
     // Chunk to excerpt: the semantic winner when there is one, else the
     // chunk the id token matched in (keyword-only admission, or a semantic
@@ -457,13 +463,12 @@ async function resolveBlended(
       reasonParts.push(keywordReason(keywordOnly));
       gate = 'keyword';
       chunk = keywordChunkRef(keywordOnly);
-    } else if (hasSemanticHit) {
+    } else {
       // Only an above-floor SEMANTIC hit that also matches an id token is
       // boosted (exact-token evidence breaking the tie between two genuine
       // semantic matches). A candidate with an id match but NO semantic hit
       // is never boosted here: it was either admitted above (keywordOnly) or
-      // fell past the admission cap and stays a plain topic-only hit with no
-      // keyword reason and no boost.
+      // fell past the admission cap and is not returned at all.
       const idMatch = idMatchById.get(id);
       if (idMatch) {
         keywordBoost = keywordConfig.keywordBoost;

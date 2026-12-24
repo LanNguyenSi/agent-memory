@@ -129,6 +129,10 @@ OpenAI embeddings when `OPENAI_API_KEY` is set and an Ollama endpoint
   Tool Gates still fire. A failed embedding call (provider unreachable,
   timeout) makes the hook write one stderr line and fall back to the
   topic-only result.
+- With a working index, a memory written after the last `memory-router index`
+  run (or whose row still carries another model) is not found by the semantic
+  search, and a topic match alone does not select it either: run the command
+  again after adding memories.
 
 The hook never builds the index inline (cold-start latency would block
 every prompt by seconds). Run `memory-router index` manually, or schedule

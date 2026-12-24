@@ -87,6 +87,7 @@ function fakeSearch(
   k: number,
 ) => Promise<{
   semantic: { memory: Memory; score: number }[];
+  answered: boolean;
   keyword: {
     memory: Memory;
     idTerms: string[];
@@ -97,6 +98,7 @@ function fakeSearch(
     semantic: memories
       .filter((m) => scoresById[m.id] !== undefined)
       .map((m) => ({ memory: m, score: scoresById[m.id] })),
+    answered: Object.keys(scoresById).length > 0,
     keyword: keyword.map((c) => ({
       memory: memories.find((m) => m.id === c.id)!,
       idTerms: c.idTerms,
@@ -213,13 +215,11 @@ test('keyword gate: a keyword candidate that already has an above-floor semantic
 
 // --- Boost scope (only above-floor semantic hits boost) --------------------
 
-test('keyword gate: an id match on a TOPIC-ONLY candidate beyond the 2-admission cap is never boosted and adds no keyword reason (only above-floor semantic hits boost)', async () => {
+test('keyword gate: an id candidate beyond the 2-admission cap is not returned, not even with a topic match (only above-floor semantic hits boost)', async () => {
   // 3 id-only candidates (kw-1, kw-2, kw-3) plus one above-floor semantic hit
   // that also id-matches. kw-3 is the third id candidate: it falls past the
-  // KEYWORD_MAX_HITS=2 cap, so it is NOT admitted; it also matches the topic
-  // gate, so it is a topic-only candidate. Per spec ONLY the above-floor
-  // semantic hit (strong-semantic) is boosted; kw-3 keeps its plain topic
-  // score and a keyword-free reason.
+  // KEYWORD_MAX_HITS=2 cap, so it is NOT admitted, and its topic match alone
+  // does not select it either.
   const kw1 = fakeMemory('kw-1');
   const kw2 = fakeMemory('kw-2');
   const kw3 = fakeMemory('kw-3', { topics: ['workflow'] });
@@ -250,29 +250,10 @@ test('keyword gate: an id match on a TOPIC-ONLY candidate beyond the 2-admission
   );
   assert.match(boosted.reason, /keyword match \(id: 4e7729ab\)/);
 
-  const kw3Hit = byId.get('kw-3') as GateHit;
-  assert.ok(kw3Hit, 'kw-3 is present as a topic-only candidate');
-  assert.equal(kw3Hit.gate, 'topic', 'the capped id candidate is a plain topic hit, not keyword');
-  assert.ok(
-    !kw3Hit.reason.includes('keyword'),
-    `a capped topic-only candidate carries no keyword reason, got: ${kw3Hit.reason}`,
-  );
-
-  // Control: identical run with kw-3 carrying NO id match. Its score is the
-  // unboosted topic-only score; the boost guard must make the two equal.
-  const control = await resolveBlended(ctx, memories, '/fake/dir', {}, {
-    semanticSearch: fakeSearch({ 'strong-semantic': 0.9 }, [
-      { id: 'strong-semantic', idTerms: ['4e7729ab'] },
-      { id: 'kw-1', idTerms: ['aaa111'], bm25: -9 },
-      { id: 'kw-2', idTerms: ['aaa222'], bm25: -5 },
-    ]),
-  });
-  const controlKw3 = control.find((h: GateHit) => h.memory.id === 'kw-3') as GateHit;
-  assert.ok(controlKw3, 'kw-3 still appears via the topic gate in the control run');
-  assert.equal(
-    kw3Hit.score,
-    controlKw3.score,
-    'kw-3 scores exactly the unboosted topic score (the +keywordBoost never reaches a non-semantic candidate)',
+  assert.deepEqual(
+    hits.map((h: GateHit) => h.memory.id).sort(),
+    ['kw-1', 'kw-2', 'strong-semantic'],
+    'the capped id candidate must not come back through its topic match',
   );
 });
 
@@ -375,7 +356,7 @@ test('empty prompt: resolveBlended returns [] without consulting the search laye
   const hits = await resolveBlended({}, [fakeMemory('a')], '/fake/dir', {}, {
     semanticSearch: async () => {
       called = true;
-      return { semantic: [], keyword: [] };
+      return { semantic: [], keyword: [], answered: false };
     },
   });
   assert.deepEqual(hits, []);

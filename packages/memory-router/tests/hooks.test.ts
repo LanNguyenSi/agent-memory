@@ -87,6 +87,49 @@ test('user-prompt-submit emits no stdout when no hits', () => {
   assert.equal(stdout, '');
 });
 
+// The preload makes the resolver throw, so a prompt that reaches it leaves the
+// "memory resolution failed" line: its absence proves that no resolution, and
+// with it no embedding request, was started.
+test('user-prompt-submit: a background-task notification is not resolved, a typed prompt quoting one is', () => {
+  const block =
+    '<task-notification>\n<status>completed</status>\n<summary>merge PR 42</summary>\n</task-notification>';
+  const rows: Array<[name: string, prompt: string | undefined, resolved: boolean]> = [
+    ['notification', block, false],
+    ['notification with surrounding whitespace', `\n  ${block}\n`, false],
+    ['text before the block', `merge PR 42\n${block}`, true],
+    ['text after the block', `${block}\nmerge PR 42`, true],
+    ['opening tag only', '<task-notification> merge PR 42', true],
+    ['closing tag only', 'merge PR 42 </task-notification>', true],
+    ['another tag before the block', `<b>merge</b> ${block}`, true],
+    ['another tag after the block', `${block} <b>merge</b>`, true],
+    ['longer opening tag name', block.replace('<task-notification>', '<task-notification-log>'), true],
+    ['closing tag without the slash', block.replace('</task', '<task'), true],
+    ['text between two blocks', `${block} merge PR 42 ${block}`, false],
+    ['payload without a prompt', undefined, true],
+  ];
+  for (const [name, prompt, resolved] of rows) {
+    const { stdout, stderr, code } = runHook(
+      'user-prompt-submit.js',
+      { prompt },
+      {
+        nodeArgs: ['--require', PRELOAD],
+        env: { MEMORY_ROUTER_TEST_STUB_EXPORT: 'resolveBlended' },
+      },
+    );
+    assert.equal(code, 0, name);
+    assert.equal(stdout, '', name);
+    if (resolved) assert.match(stderr, /memory resolution failed/, name);
+    else assert.equal(stderr, '', name);
+  }
+});
+
+test('user-prompt-submit: without a memory directory every payload is a silent no-op, a null one included', () => {
+  for (const payload of [{ prompt: 'merge PR 42' }, null]) {
+    const res = runHook('user-prompt-submit.js', payload, { env: { MEMORY_ROUTER_DIR: '' } });
+    assert.deepEqual(res, { stdout: '', stderr: '', code: 0 }, JSON.stringify(payload));
+  }
+});
+
 test('pre-tool-use emits hookSpecificOutput for git push --force', () => {
   const { stdout, code } = runHook('pre-tool-use.js', {
     tool_name: 'Bash',

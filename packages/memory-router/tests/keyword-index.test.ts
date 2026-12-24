@@ -562,10 +562,10 @@ test('two non-id rare words in one prompt: never queried, no admission (the remo
 });
 
 // ---------------------------------------------------------------------------
-// Degraded path end-to-end (router + search + store, no deps seam)
+// Everything below the floor, end-to-end (router + search + store, no deps seam)
 // ---------------------------------------------------------------------------
 
-test('degraded path end-to-end: silent semantic path + id keyword match -> keyword hit first, then the exact topic-only output', async () => {
+test('below-floor search end-to-end: id keyword match -> only the keyword hit, the topic-only memory is not added', async () => {
   const dir = tmpDir();
   const stub = stubFetch();
   try {
@@ -575,7 +575,7 @@ test('degraded path end-to-end: silent semantic path + id keyword match -> keywo
     ]);
     await rebuildIndex(dir);
     // Every vector ~orthogonal to the query: every semantic score lands
-    // well below the pinned 0.78 floor -> degraded path.
+    // well below the pinned 0.78 floor.
     pinVectors(
       dir,
       { 'please review and merge this PR 4e7729ab': dir2(1) },
@@ -592,19 +592,154 @@ test('degraded path end-to-end: silent semantic path + id keyword match -> keywo
     assert.equal(hits[0].gate, 'keyword');
     assert.match(hits[0].reason, /keyword match \(id: 4e7729ab\)/);
 
-    const topicOnly = resolve(ctx, memories, { maxHits: 5 });
     assert.ok(
-      topicOnly.some((h: GateHit) => h.memory.id === 'workflow-memory'),
+      resolve(ctx, memories).some((h: GateHit) => h.memory.id === 'workflow-memory'),
       'fixture sanity: the workflow memory is a topic hit',
     );
-    assert.deepEqual(
-      hits.slice(1),
-      topicOnly.filter((h: GateHit) => h.memory.id !== 'task-memory'),
-      'the remaining slots are exactly today degraded topic-only output, deduplicated',
-    );
+    assert.equal(hits.length, 1, 'the topic match alone must not add the workflow memory');
   } finally {
     stub.restore();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The nearest rows of an outdated index can all belong to deleted memories:
+// the search then has no hit to deliver although it answered. An index emptied
+// of every row is the opposite case, a search that cannot answer.
+test('outdated index end-to-end: deleted memories on every top rank do not bring the topic-only fallback back, an emptied index does', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  const prompt = 'please review and merge this PR';
+  try {
+    const gone = [1, 2, 3, 4, 5].map((i) => `gone-${i}`);
+    for (const id of gone) writeMemory(dir, id, `old note ${id}`);
+    writeMemory(dir, 'workflow-memory', 'retarget the stacked branch base', 'review flow', [
+      'workflow',
+    ]);
+    await rebuildIndex(dir);
+    pinVectors(
+      dir,
+      { [prompt]: dir2(1) },
+      {
+        ...Object.fromEntries(gone.map((id) => [id, dir2(0.9)])),
+        'workflow-memory': dir2(0.1),
+      },
+    );
+    for (const id of gone) fs.rmSync(path.join(dir, `${id}.md`));
+    const memories = loadMemoriesFromDir(dir);
+    const ctx: RouterContext = { prompt, memoryDir: dir };
+    assert.deepEqual(
+      resolve(ctx, memories).map((h: GateHit) => h.memory.id),
+      ['workflow-memory'],
+      'fixture sanity: the remaining memory is a topic hit',
+    );
+    assert.deepEqual(await resolveBlended(ctx, memories, dir), []);
+
+    const store = openIndex({ path: indexPath(dir) });
+    try {
+      for (const e of store.listEntries()) store.remove(e.id);
+    } finally {
+      store.close();
+    }
+    assert.deepEqual(await resolveBlended(ctx, memories, dir), resolve(ctx, memories));
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// After a switch of the embedding model the vector rows are stale while the
+// keyword rows still match: the search did not answer, whatever else it found.
+test('index of another model end-to-end: the topic-only fallback stays, with and without a keyword match', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  const prompt = 'please review and merge this PR';
+  const idPrompt = `${prompt} 4e7729ab`;
+  try {
+    writeMemory(dir, 'task-memory', 'carry task 4e7729ab across branches', 'task tracker note');
+    writeMemory(dir, 'workflow-memory', 'retarget the stacked branch base', 'review flow', [
+      'workflow',
+    ]);
+    await rebuildIndex(dir);
+    pinVectors(dir, { [prompt]: dir2(1), [idPrompt]: dir2(1) });
+    const raw = new Database(indexPath(dir));
+    try {
+      raw.prepare('UPDATE entries SET model = NULL').run();
+      raw.prepare('UPDATE chunks SET model = NULL').run();
+    } finally {
+      raw.close();
+    }
+    const memories = loadMemoriesFromDir(dir);
+    const rows: Array<[prompt: string, expected: Array<[string, string]>]> = [
+      [prompt, [['workflow-memory', 'topic']]],
+      [
+        idPrompt,
+        [
+          ['task-memory', 'keyword'],
+          ['workflow-memory', 'topic'],
+        ],
+      ],
+    ];
+    for (const [text, expected] of rows) {
+      const hits = await resolveBlended({ prompt: text, memoryDir: dir }, memories, dir);
+      assert.deepEqual(
+        hits.map((h: GateHit) => [h.memory.id, h.gate]),
+        expected,
+        text,
+      );
+    }
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The smallest index that can still answer: one ranked row, from either table.
+test('single index row end-to-end: a below-floor answer keeps the topic-only memory out', async () => {
+  const prompt = 'please review and merge this PR';
+  const rows = [
+    {
+      name: 'chunk row only: the document row carries no model',
+      body: 'retarget the stacked branch base',
+      dropDocumentModel: true,
+      viaChunk: true,
+    },
+    {
+      name: 'document row only: an empty body has no chunks',
+      body: '',
+      dropDocumentModel: false,
+      viaChunk: false,
+    },
+  ];
+  for (const row of rows) {
+    const dir = tmpDir();
+    const stub = stubFetch();
+    try {
+      writeMemory(dir, 'workflow-memory', row.body, 'review flow', ['workflow']);
+      await rebuildIndex(dir);
+      pinVectors(dir, { [prompt]: dir2(1) }, { 'workflow-memory': dir2(0.1) });
+      if (row.dropDocumentModel) {
+        const raw = new Database(indexPath(dir));
+        try {
+          raw.prepare('UPDATE entries SET model = NULL').run();
+        } finally {
+          raw.close();
+        }
+      }
+      const memories = loadMemoriesFromDir(dir);
+      const { semantic } = await blendedSearch(prompt, memories, dir, 5);
+      assert.deepEqual(
+        semantic.map((h: { chunk?: unknown }) => h.chunk !== undefined),
+        [row.viaChunk],
+        `${row.name}: fixture sanity, one ranked row from the expected table`,
+      );
+      const ctx: RouterContext = { prompt, memoryDir: dir };
+      assert.equal(resolve(ctx, memories).length, 1, `${row.name}: fixture sanity, a topic hit`);
+      assert.deepEqual(await resolveBlended(ctx, memories, dir), [], row.name);
+    } finally {
+      stub.restore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 

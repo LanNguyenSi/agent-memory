@@ -98,6 +98,7 @@ function seam(semantic: SeamSemantic[], keyword: SeamKeyword[] = []) {
       score: s.score,
       ...(s.chunk ? { chunk: s.chunk } : {}),
     })),
+    answered: semantic.length > 0,
     keyword: keyword.map((k) => ({
       memory: memories.find((m) => m.id === k.id)!,
       idTerms: ['zq7k29xd'],
