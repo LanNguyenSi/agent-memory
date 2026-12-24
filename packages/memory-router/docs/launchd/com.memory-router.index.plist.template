@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS launchd periodic job for `memory-router index <dir>`, one-shot per tick.
+
+  Why schedule this:
+    The UserPromptSubmit hook and MCP server never build or refresh the
+    embedding index inline (cold-start latency would stall prompts). While
+    semantic search is active, a memory written after the last `index` run
+    is invisible to both semantic search and the keyword gate, and a topic
+    match alone does not admit it. Running `memory-router index` on a
+    StartInterval keeps `<dir>/.memory-router/index.sqlite` current; unchanged
+    files are skipped by mtime, so a no-op tick finishes quickly. A running
+    `memory-router-mcp` process picks up newly indexed rows on the next tool
+    call without restarting (only an index schema-version upgrade requires a
+    restart).
+
+  Install (see docs/commands.md#scheduling-periodic-index-refreshes):
+    1. Create the log directory and copy this template:
+         mkdir -p ~/Library/Logs/memory-router
+         cp packages/memory-router/docs/launchd/com.memory-router.index.plist.template \
+            ~/Library/LaunchAgents/com.memory-router.index.plist
+    2. Replace every __PLACEHOLDER__ below with an absolute value — launchd
+       does not expand `~` or `$HOME` inside a plist:
+         __NODE_BIN__          Absolute path to node (e.g. /opt/homebrew/bin/node)
+         __MEMORY_ROUTER_BIN__ Absolute path to the memory-router JS entry
+                               (e.g. /opt/homebrew/bin/memory-router when it
+                               symlinks to dist/cli.js, or
+                               /path/to/agent-memory/packages/memory-router/dist/cli.js;
+                               if you use a binary shim like Volta, invoke the
+                               shim directly without a leading __NODE_BIN__)
+         __MEMORY_DIR__        Absolute path to the memory directory
+                               (e.g. /Users/you/.claude/projects/YOURPROJECT/memory)
+         __EMBED_MODEL__       Ollama model matching your hook/MCP config
+                               (e.g. bge-m3 or nomic-embed-text)
+         __USER_HOME__         Absolute home directory (e.g. /Users/you)
+    3. Validate the plist syntax:
+         plutil -lint ~/Library/LaunchAgents/com.memory-router.index.plist
+    4. Load it:
+         launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.memory-router.index.plist
+    5. Inspect status and logs:
+         launchctl print gui/$UID/com.memory-router.index
+         tail -n 20 ~/Library/Logs/memory-router/index.out.log ~/Library/Logs/memory-router/index.err.log
+    6. Unload:
+         launchctl bootout gui/$UID/com.memory-router.index
+
+  Provider & model notes (see docs/scoring.md#embedding-provider):
+    This template pins explicit Ollama (`MEMORY_ROUTER_EMBED_PROVIDER=ollama`
+    with `MEMORY_ROUTER_EMBED_MODEL`), so the job never drifts onto another
+    provider if `OPENAI_API_KEY` happens to exist in the launchd environment,
+    and matches the explicit-provider precedence rule in docs/scoring.md.
+    Add `MEMORY_ROUTER_OLLAMA_BASE_URL` if your embedding endpoint is not on
+    `http://localhost:11434`.
+    For OpenAI instead, set `MEMORY_ROUTER_EMBED_PROVIDER` to `openai`, set
+    `MEMORY_ROUTER_EMBED_MODEL` (e.g. `text-embedding-3-small`), and pass
+    `OPENAI_API_KEY` via a wrapper script that reads it from your secret store
+    rather than storing a raw API key in a plaintext plist.
+
+  Why StartInterval and no KeepAlive:
+    `memory-router index` is a short-lived one-shot command, not a daemon.
+    StartInterval (900s = 15 minutes) runs one tick per interval without
+    overlapping instances, accounts for machine sleep, and leaves failed runs
+    (for example while the local embedding server is still starting) to retry
+    cleanly on the next tick instead of crash-looping.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.memory-router.index</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__NODE_BIN__</string>
+        <string>__MEMORY_ROUTER_BIN__</string>
+        <string>index</string>
+        <string>__MEMORY_DIR__</string>
+    </array>
+
+    <!-- launchd does not inherit your login shell PATH or env exports.
+         Keep provider and model aligned with your hook and MCP server so the
+         job neither fails with IndexProvenanceMismatchError (provider or
+         dimension mismatch) nor silently tags new rows under a different
+         model that the hook ignores. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>MEMORY_ROUTER_EMBED_PROVIDER</key>
+        <string>ollama</string>
+        <key>MEMORY_ROUTER_EMBED_MODEL</key>
+        <string>__EMBED_MODEL__</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Seconds between ticks. 900 = 15 minutes. -->
+    <key>StartInterval</key>
+    <integer>900</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>Nice</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>__USER_HOME__/Library/Logs/memory-router/index.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>__USER_HOME__/Library/Logs/memory-router/index.err.log</string>
+</dict>
+</plist>
