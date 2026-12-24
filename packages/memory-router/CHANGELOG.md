@@ -6,9 +6,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
 ### Changed
 
 - **A topic match alone no longer selects a memory while the semantic search works.** `resolveBlended` (the `UserPromptSubmit` hook, MCP `memory_resolve` and `eval`) returned memories that share only a topic word with the prompt, both as fillers next to semantic hits and, at a flat `1.00`, when every semantic candidate was below the relevance floor. A topic match is now only a boost for a memory the semantic or keyword path selected; keyword admissions and Tool Gate hits are unchanged. Without an index or provider, or after a search error, the topic-only fallback works as before; the exported `blendedSearch` returns a new field `answered` that tells the two cases apart. A memory that the index does not hold yet used to appear through its topic; it now needs a `memory-router index` run first. With an embedding model that has no calibrated floor, a floor that is too high now leaves such a prompt without topic hits too; the existing stderr hint names the model and the override. Measured on a production corpus (45 golden prompts, bge-m3 at the 0.78 floor): precision 0.384 to 0.481, recall 0.737 to 0.727, MRR 0.732 to 0.724, negative controls 11/13 to 12/13, mean injection 5,482 to 4,065 bytes. Pinned by `tests/blend.test.ts` and `tests/keyword-index.test.ts`.
+- Non-major updates of development dependencies (lockfile and declared ranges): `@types/node` `^22.20.8`, `prettier` `^3.10.2`, `tsx` `^4.23.16`. No behaviour change.
 
 ### Fixed
 
