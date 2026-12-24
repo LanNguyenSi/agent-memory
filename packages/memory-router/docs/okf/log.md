@@ -1,5 +1,7 @@
 # Bundle log
 
+- 2026-12-24T06:40:34Z, `tests/blend.test.ts`: two rows added at the end of the selection table, below every cited line. The cited tests at lines 449 and 473 were compared against HEAD; claims and citations unchanged. Re-stamped: gate-composition-and-dedup.md, score-blend-resolver.md, semantic-search-silent-noop.md.
+
 - 2026-12-24T05:07:29Z, release 0.10.0: `package.json` and `PACKAGE_VERSION` in `src/hooks/user-prompt-submit.ts` move from 0.9.1 to 0.10.0 on the same lines, no line shifts. `gate-composition-and-dedup.md`, `native-deps-and-ci-smoke.md` and `score-blend-resolver.md` cite neither the version nor the changed line; claims and citations unchanged. Re-stamped.
 
 - 2026-12-24T04:57:40Z, `src/hooks/user-prompt-submit.ts`, `src/router.ts`, `src/embed/indexer.ts`: the prompt hook skips background-task notifications, a topic match alone selects no memory once the semantic search answered, and the search reports that itself (`answered`). `score-blend-resolver.md`, `gate-composition-and-dedup.md` and `semantic-search-silent-noop.md`: claims rewritten and citations re-pointed, each compared against HEAD. `native-deps-and-ci-smoke.md` was STALE from `README.md`, `package.json` and `ci.yml`; its citations into `ci.yml` and `index-store.ts` were checked at HEAD, claims unchanged. Re-stamped all four.
