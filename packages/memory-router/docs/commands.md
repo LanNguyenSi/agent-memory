@@ -134,12 +134,116 @@ OpenAI embeddings when `OPENAI_API_KEY` is set and an Ollama endpoint
   search, and a topic match alone does not select it either: run the command
   again after adding memories.
 
-The hook never builds the index inline (cold-start latency would block
-every prompt by seconds). Run `memory-router index` manually, or schedule
-it (cron, launchd, a systemd timer), for example right after the periodic
-agent-memory-sync job. See
-[docs/scoring.md](scoring.md) for provider selection and timeout
-configuration.
+The hook and MCP server never build the index inline (cold-start latency
+would block prompts by seconds). Run `memory-router index` manually after
+adding memories, or schedule it as described below. See
+[docs/scoring.md](scoring.md#embedding-provider) for provider selection and
+timeout configuration.
+
+### Scheduling periodic index refreshes
+
+Because incremental runs skip unchanged files by mtime, a periodic tick is
+cheap when nothing changed and keeps `<dir>/.memory-router/index.sqlite`
+current as new memories are written or pulled by `agent-memory-sync`. A
+running `memory-router-mcp` server reads the updated index on the next tool
+call without needing a restart (only an index schema-version upgrade requires
+restarting long-running processes).
+
+Two rules apply to every scheduler below:
+
+- **Match the hook's provider and model explicitly.** Scheduled jobs do not
+  inherit interactive shell exports (`PATH`, `OPENAI_API_KEY`,
+  `MEMORY_ROUTER_*`). Pin `MEMORY_ROUTER_EMBED_PROVIDER` and
+  `MEMORY_ROUTER_EMBED_MODEL` explicitly so the job matches the index's
+  recorded provider/model and does not fail with
+  `IndexProvenanceMismatchError` (see
+  [docs/scoring.md](scoring.md#embedding-provider) for model-variable
+  precedence).
+- **Avoid plaintext secrets in unit files.** The examples below show explicit
+  local Ollama (`MEMORY_ROUTER_EMBED_PROVIDER=ollama`, no key needed). For
+  OpenAI, set `MEMORY_ROUTER_EMBED_PROVIDER=openai` and pass `OPENAI_API_KEY`
+  from a `0600` `EnvironmentFile` (systemd) or a wrapper script reading your
+  secret store rather than embedding a raw key in a plist or crontab.
+
+#### macOS (`launchd`)
+
+Copy the ready-to-adapt template at
+[`docs/launchd/com.memory-router.index.plist.template`](launchd/com.memory-router.index.plist.template)
+(runs `memory-router index` as a `Background` one-shot every 900 seconds via
+`StartInterval` + `RunAtLoad`, with no `KeepAlive`):
+
+```bash
+mkdir -p ~/Library/Logs/memory-router
+# Run from the agent-memory repository root:
+cp packages/memory-router/docs/launchd/com.memory-router.index.plist.template \
+   ~/Library/LaunchAgents/com.memory-router.index.plist
+# Replace __NODE_BIN__, __MEMORY_ROUTER_BIN__, __MEMORY_DIR__, __EMBED_MODEL__,
+# and __USER_HOME__ with absolute paths (launchd does not expand ~ or $HOME).
+plutil -lint ~/Library/LaunchAgents/com.memory-router.index.plist
+launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.memory-router.index.plist
+```
+
+Inspect status and recent output, or unload:
+
+```bash
+launchctl print gui/$UID/com.memory-router.index
+tail -n 20 ~/Library/Logs/memory-router/index.out.log ~/Library/Logs/memory-router/index.err.log
+launchctl bootout gui/$UID/com.memory-router.index
+```
+
+#### Linux (`systemd` user timer)
+
+Create `~/.config/systemd/user/memory-router-index.service`:
+
+```ini
+[Unit]
+Description=Incremental memory-router embedding index refresh
+
+[Service]
+Type=oneshot
+Nice=10
+Environment=MEMORY_ROUTER_EMBED_PROVIDER=ollama
+Environment=MEMORY_ROUTER_EMBED_MODEL=bge-m3
+ExecStart=/usr/bin/env memory-router index %h/.claude/projects/YOURPROJECT/memory
+```
+
+And `~/.config/systemd/user/memory-router-index.timer`:
+
+```ini
+[Unit]
+Description=Run memory-router index every 15 minutes
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable and verify:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now memory-router-index.timer
+systemctl --user list-timers memory-router-index.timer
+```
+
+If `memory-router` is installed under a non-standard prefix (nvm, volta,
+Homebrew on Linux), replace `/usr/bin/env memory-router` with absolute paths
+to `node` and `memory-router`, or set `Environment=PATH=...`.
+
+#### `cron`
+
+```cron
+# Create ~/.local/state/memory-router once before enabling this entry.
+*/15 * * * * PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin MEMORY_ROUTER_EMBED_PROVIDER=ollama MEMORY_ROUTER_EMBED_MODEL=bge-m3 /path/to/memory-router index /home/you/.claude/projects/YOURPROJECT/memory >> "$HOME/.local/state/memory-router/index.log" 2>&1
+```
+
+If you also run `agent-memory-sync` on a schedule, spacing or chaining
+`memory-router index` right after the sync tick ensures pulled memories are
+indexed promptly.
 
 ## Debugging rejected memories
 
