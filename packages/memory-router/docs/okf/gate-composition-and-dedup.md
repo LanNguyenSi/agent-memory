@@ -3,7 +3,7 @@ type: invariant
 title: Three resolvers, two dedup rules
 description: memory-router exports three resolvers that combine gate/signal hits into a ranked list; this maps each production call site to its resolver and gate set, and states how the two dedup/ranking functions underneath them differ.
 tags: [gate-composition, dedup, resolveBlended, resolve, rankWithToolPrivilege]
-timestamp: 2026-11-17T13:08:42Z
+timestamp: 2026-12-24T04:57:40Z
 sources:
   - packages/memory-router/src/router.ts
   - packages/memory-router/src/render.ts
