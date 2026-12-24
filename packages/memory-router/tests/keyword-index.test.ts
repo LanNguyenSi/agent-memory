@@ -1070,3 +1070,77 @@ test('FTS orphan purge: rows for an id with no entries row and no memory file ar
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// blendedSearch honours the caller's k, and the keyword off switch
+// ---------------------------------------------------------------------------
+
+test('blendedSearch pool width: k=3 returns exactly 3 semantic hits from an index of 7 memories', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  try {
+    const cosines = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65];
+    for (let i = 0; i < 7; i++) {
+      writeMemory(dir, `mem-${i}`, `body for memory ${i}`);
+    }
+    await rebuildIndex(dir);
+    pinVectors(
+      dir,
+      { 'pool width prompt': dir2(1) },
+      Object.fromEntries(cosines.map((c, i) => [`mem-${i}`, dir2(c)])),
+    );
+    const outcome = await blendedSearch(
+      'pool width prompt',
+      loadMemoriesFromDir(dir),
+      dir,
+      3,
+    );
+    assert.equal(
+      outcome.semantic.length,
+      3,
+      'the caller asked for 3 hits from an index of 7 memories',
+    );
+    assert.deepEqual(
+      outcome.semantic.map((h: { memory: Memory }) => h.memory.id),
+      ['mem-0', 'mem-1', 'mem-2'],
+      'the 3 highest-cosine memories, in rank order',
+    );
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('blendedSearch keyword off switch: MEMORY_ROUTER_KEYWORD=off returns no keyword candidates, unset returns one', async () => {
+  const dir = tmpDir();
+  const stub = stubFetch();
+  try {
+    writeMemory(dir, 'task-memory', 'carry task 4e7729ab across branches');
+    await rebuildIndex(dir);
+    const memories = loadMemoriesFromDir(dir);
+    const prompt = 'look up 4e7729ab';
+    const prev = process.env.MEMORY_ROUTER_KEYWORD;
+    try {
+      const on = await blendedSearch(prompt, memories, dir, 5);
+      assert.equal(
+        on.keyword.length,
+        1,
+        'fixture sanity: with the switch unset the id token in the index matches',
+      );
+      assert.equal(on.keyword[0].memory.id, 'task-memory');
+      process.env.MEMORY_ROUTER_KEYWORD = 'off';
+      const off = await blendedSearch(prompt, memories, dir, 5);
+      assert.deepEqual(
+        off.keyword,
+        [],
+        'with MEMORY_ROUTER_KEYWORD=off the keyword pass must not run',
+      );
+    } finally {
+      if (prev === undefined) delete process.env.MEMORY_ROUTER_KEYWORD;
+      else process.env.MEMORY_ROUTER_KEYWORD = prev;
+    }
+  } finally {
+    stub.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
