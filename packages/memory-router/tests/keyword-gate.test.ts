@@ -289,6 +289,44 @@ test('degraded path with keyword admissions: keyword hits take the first slots, 
   assert.equal(rest.length + 1, hits.length);
 });
 
+test('keyword gate: an admitted memory with a matching topic carries the topic boost when everything is below the floor and when another memory is above it', async () => {
+  const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
+  const ctx: RouterContext = {
+    prompt: 'please review and merge this PR',
+    memoryDir: NOVOCAB_DIR,
+  };
+  const candidate = [{ id: 'topic-mem', idTerms: ['4e7729ab'] }];
+  const cases: Array<{
+    name: string;
+    scores: Record<string, number>;
+    extra: Memory;
+  }> = [
+    {
+      name: 'everything below the floor',
+      scores: { 'other-mem': 0.2 },
+      extra: fakeMemory('other-mem'),
+    },
+    {
+      name: 'another memory above the floor',
+      scores: { 'strong-mem': 0.9 },
+      extra: fakeMemory('strong-mem'),
+    },
+  ];
+  for (const c of cases) {
+    const hits = await resolveBlended(ctx, [topicMem, c.extra], '/fake/dir', {}, {
+      semanticSearch: fakeSearch(c.scores, candidate),
+    });
+    const hit = hits.find((h: GateHit) => h.memory.id === 'topic-mem');
+    assert.ok(hit, `${c.name}: the admitted memory must surface`);
+    assert.equal(hit.gate, 'keyword', c.name);
+    assert.equal(
+      hit.score,
+      expectedScore(FLOOR + ADMISSION_OFFSET) + DEFAULT_TOPIC_BOOST,
+      `${c.name}: the admitted memory's score must include the topic boost`,
+    );
+  }
+});
+
 test('degraded path without keyword admissions: byte-identical to resolve() (unchanged degraded behaviour)', async () => {
   const topicMem = fakeMemory('topic-mem', { topics: ['workflow'] });
   const ctx: RouterContext = {

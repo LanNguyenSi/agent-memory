@@ -598,6 +598,7 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
     bm25: -1,
   };
   const plainKeyword = { ...topicKeyword, memory: plainMem };
+  const toolKeyword = { ...topicKeyword, memory: toolMem };
   const rows: Array<{
     name: string;
     semantic: Record<string, number>;
@@ -687,6 +688,30 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
         ['plain-mem', 'keyword'],
         ['topic-mem', 'topic'],
         ['tool-mem', 'tool'],
+      ],
+    },
+    {
+      name: 'search unavailable: the admitted memory is also a topic hit, remaining slots up to maxHits are filled',
+      semantic: {},
+      answered: false,
+      keyword: [topicKeyword],
+      tool,
+      maxHits: 3,
+      expected: [
+        ['topic-mem', 'keyword'],
+        ['tool-mem', 'tool'],
+        ['tool-mem-2', 'tool'],
+      ],
+    },
+    {
+      name: 'search answered below the floor: the admitted memory is also a Tool Gate hit, remaining slots up to maxHits are filled and it appears once',
+      semantic: { 'plain-mem': 0.2 },
+      keyword: [toolKeyword],
+      tool,
+      maxHits: 2,
+      expected: [
+        ['tool-mem', 'keyword'],
+        ['tool-mem-2', 'tool'],
       ],
     },
   ];
