@@ -123,6 +123,13 @@ test('user-prompt-submit: a background-task notification is not resolved, a type
   }
 });
 
+test('user-prompt-submit: without a memory directory every payload is a silent no-op, a null one included', () => {
+  for (const payload of [{ prompt: 'merge PR 42' }, null]) {
+    const res = runHook('user-prompt-submit.js', payload, { env: { MEMORY_ROUTER_DIR: '' } });
+    assert.deepEqual(res, { stdout: '', stderr: '', code: 0 }, JSON.stringify(payload));
+  }
+});
+
 test('pre-tool-use emits hookSpecificOutput for git push --force', () => {
   const { stdout, code } = runHook('pre-tool-use.js', {
     tool_name: 'Bash',

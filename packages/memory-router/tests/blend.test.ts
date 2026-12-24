@@ -624,6 +624,16 @@ test('resolveBlended: a topic match alone selects a memory only when the semanti
       expected: [['plain-mem', 'confidence']],
     },
     {
+      name: 'another memory is above the floor, in a call that carries a tool',
+      semantic: { 'plain-mem': 0.6, 'topic-mem': 0.2 },
+      tool,
+      expected: [
+        ['tool-mem', 'tool'],
+        ['tool-mem-2', 'tool'],
+        ['plain-mem', 'confidence'],
+      ],
+    },
+    {
       name: 'everything below the floor: a Tool Gate hit is still returned',
       semantic: { 'plain-mem': 0.2 },
       tool,

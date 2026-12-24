@@ -40,14 +40,14 @@ async function main(): Promise<void> {
   const raw = await readStdin();
   const input: HookInput = raw ? (JSON.parse(raw) as HookInput) : {};
 
-  // Before the corpus is loaded and before any embedding request.
-  if (isTaskNotification(input.prompt)) return;
-
   const memoryDir = process.env.MEMORY_ROUTER_DIR;
   if (!memoryDir) {
     // Silent no-op: an unconfigured router must never add context noise.
     return;
   }
+
+  // Before the corpus is loaded and before any embedding request.
+  if (isTaskNotification(input.prompt)) return;
 
   const memories = loadMemoriesFromDir(memoryDir);
   const ctx: RouterContext = { prompt: input.prompt, cwd: input.cwd, memoryDir };
