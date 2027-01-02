@@ -427,7 +427,7 @@ test("pull from a freshly initialized remote with no prior commits is a safe no-
 
 // mapRemotePathToLocalAbsolute (src/memory-sync/config.ts) returns null for
 // a remote path that no configured syncPaths entry maps to a local
-// destination — pull.ts's `if (!localAbsolutePath) { continue; }` guard
+// destination — pull.ts's `if (!mappedTarget) { continue; }` guard
 // exists for exactly this. Not exercised by any existing test, since every
 // prior pull scenario only ever populates the remote with files this
 // package's own push put there (which by construction always map back to a
@@ -437,7 +437,7 @@ test("pull from a freshly initialized remote with no prior commits is a safe no-
 // FLIPPED (agent-tasks e4b5552a): this test used to characterize a
 // reporting-honesty discrepancy — pull.ts added the remote path to
 // changedFiles (surfaced as appliedFiles) BEFORE the
-// `if (!localAbsolutePath) continue;` guard skipped the write, so the
+// `if (!mappedTarget) continue;` guard skipped the write, so the
 // payload claimed "applied" for a file that was never written. pull.ts now
 // checks the mapping first and records an unmapped path in skippedFiles
 // instead of changedFiles, so appliedFiles only ever lists files this run
