@@ -35,6 +35,7 @@ const { TOPIC_PATTERNS } = require('../topic-patterns');
 // and README.md "Trust Model"), so it gets the same ReDoS screen. Already
 // exported from gates/tool.ts for this purpose.
 const { isSafePattern } = require('../gates/tool');
+const { createPatternMatcher } = require('../bounded-match');
 
 const VOCAB_FILENAME = 'topics.yml';
 
@@ -254,9 +255,21 @@ function matchedTopicsForVocabulary(
   vocabulary: CompiledVocabulary,
 ): string[] {
   const hits: string[] = [];
+  // Patterns of a custom vocabulary come from a corpus file and run under a
+  // time limit; the built-in ones are code.
+  const matches = createPatternMatcher();
   for (const name of vocabulary.topicNames) {
     const pats = vocabulary.patterns[name] ?? [];
-    if (pats.some((p) => p.test(text))) hits.push(name);
+    const hit = pats.some((p) =>
+      vocabulary.source === 'default'
+        ? p.test(text)
+        : matches(
+            p,
+            text,
+            `topics.yml: topic '${name}' pattern ${JSON.stringify(p.source)}`,
+          ),
+    );
+    if (hit) hits.push(name);
   }
   return hits;
 }

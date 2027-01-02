@@ -6,6 +6,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- **A pattern from a corpus file runs under a time limit.** A `command_pattern` or `topics.yml` pattern that passed the nested-quantifier screen but backtracks practically without end (`(a|a)*$`) could stall a hook, the MCP server or `migrate`. Every such pattern now runs under a `node:vm` timeout: 100 ms for one pattern, 1 s for all patterns of one gate evaluation. A spent limit counts as no match and is named on stderr with its topic or file, and one line says when an evaluation's 1 s is spent. A pattern that fails to run (too large for the engine) is no match for that pattern only, instead of ending the evaluation; see the README's Trust Model for what remains. Pinned by `tests/tool.test.ts`, `tests/vocab-loader.test.ts`, `tests/hooks.test.ts` and `tests/migrate-cli.test.ts`.
+
 ## [0.10.0] - 2026-12-24
 
 ### Changed

@@ -111,6 +111,12 @@ Shape: a top-level list of `{ name, description?, patterns? }` entries.
   safety screen (see the README's [Trust Model](../README.md#trust-model))
   degrades to a keyword match on its own `name` rather than being dropped
   or crashing anything.
+- A pattern that passes the screen still runs under a time limit: 100 ms for
+  one pattern, 1 s for all patterns of one match run together. A pattern that
+  runs out of time counts as no match (no keyword fallback) and is named once
+  on stderr; after the 1 s no later pattern matches. The same limits apply to
+  a memory's `triggers.command_pattern` (see the README's
+  [Trust Model](../README.md#trust-model)).
 
 Both the Topic Gate and `memory-router lint --unknown-topics` load and
 validate against whatever `topics.yml` resolves to:

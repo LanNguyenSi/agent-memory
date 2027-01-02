@@ -334,15 +334,32 @@ and are synced via [agent-memory-sync](../agent-memory-sync), i.e. you
 wrote them.
 
 The tool gate (and the topic vocabulary loader for `topics.yml` patterns)
-defends against **author mistakes**, not a malicious author:
-`command_pattern` and `topics.yml` `patterns:` entries are both rejected
-when they exceed 200 characters or contain an obvious nested-quantifier
-shape (`(a+)+`, `(a*)*`, etc.), the two most common ReDoS footguns. There
-is no sandbox or `vm` timeout: a subtle pathological pattern would still
-stall the hook. Don't point `MEMORY_ROUTER_DIR` at untrusted content; if
-memory files ever arrive from a shared or remote source, add a regex
-execution timeout, move matching off the hook hot path, or move to a
-backtracking-free engine (e.g. `re2`) before deploying.
+defends against **author mistakes**, not a malicious author. Both
+`command_pattern` and `topics.yml` `patterns:` entries pass two limits:
+
+1. A screen rejects patterns longer than 200 characters or with an obvious
+   nested-quantifier shape (`(a+)+`, `(a*)*`, etc.) before they are run.
+2. Every remaining pattern is compiled and run under a `node:vm` timeout:
+   100 ms for one pattern and 1 s for all patterns of one gate evaluation
+   together. A pattern that runs out of time counts as no match and is named
+   once per process on stderr, with its topic or file and without the prompt
+   or command text. Once the 1 s is spent, no later pattern of that
+   evaluation is run or matches, and one line per such evaluation says so.
+   A pattern that fails to run (too large for the engine, for one) counts as
+   no match for that pattern only and is named with the class of the error.
+
+What remains:
+
+- Slow patterns still delay a hook, by up to 1 s per gate evaluation (the
+  Topic Gate and the Tool Gate each have their own budget; `migrate` runs
+  one evaluation per memory file).
+- A slow pattern can hide others: after the budget is spent, memories that
+  would have matched later are not injected; stderr says that later patterns
+  were not run, but not which.
+- The time limit does not bound the memory a pattern uses, and it does not
+  protect against an author who can also write other files.
+
+Don't point `MEMORY_ROUTER_DIR` at untrusted content.
 
 ## Non-Goals
 

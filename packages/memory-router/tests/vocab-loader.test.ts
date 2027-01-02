@@ -321,3 +321,72 @@ test('topic named "c++" with no patterns matches its own name via keyword fallba
     matchedTopicsForVocabulary('rewrite it in c++', vocab).includes('c++'),
   );
 });
+
+// --- Time limit on topics.yml patterns ---------------------------------
+
+// Passes the nested-quantifier screen, backtracks exponentially on the text.
+// 28 characters keep an unlimited match in the range of seconds, so a missing
+// limit fails this test instead of hanging it.
+function matchCapturingStderr(
+  text: string,
+  vocab: unknown,
+): { topics: string[]; stderr: string } {
+  const write = process.stderr.write;
+  let stderr = '';
+  process.stderr.write = ((chunk: string) => {
+    stderr += chunk;
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    return { topics: matchedTopicsForVocabulary(text, vocab), stderr };
+  } finally {
+    process.stderr.write = write;
+  }
+}
+
+test('topics.yml patterns share a time budget per match run: a spent budget skips later topics, also their name fallback', (t: any) => {
+  // A stopped budget clock: a timed-out run costs exactly its limit, whatever
+  // the speed of the machine. The timeout itself stays real.
+  t.mock.method(performance, 'now', () => 0);
+  const dir = makeTmpDir();
+  const slow = Array.from({ length: 12 }, () => "    - '(a|a)*$'").join('\n');
+  writeVocab(dir, `- name: slow\n  patterns:\n${slow}\n- name: later\n`);
+  const vocab = loadVocabularyOrThrow(dir);
+  assert.deepEqual(
+    matchCapturingStderr(`${'a'.repeat(28)}! later`, vocab).topics,
+    [],
+  );
+  // A fresh budget runs the patterns again (this one matches the empty end).
+  assert.deepEqual(matchedTopicsForVocabulary('later', vocab), [
+    'slow',
+    'later',
+  ]);
+});
+
+test('a custom topics.yml pattern stays case-insensitive under the time limit', () => {
+  const dir = makeTmpDir();
+  writeVocab(dir, "- name: shipping\n  patterns:\n    - 'shipit'\n");
+  assert.deepEqual(
+    matchedTopicsForVocabulary('SHIPIT now', loadVocabularyOrThrow(dir)),
+    ['shipping'],
+  );
+});
+
+test('a pattern that fails to run is no match for that pattern only, named on one line with the error class', () => {
+  // The name fallback of a very long topic name is too large for the engine to
+  // run. The newline in the name must not split the stderr line.
+  const name = `big\\n${'x'.repeat(100_000)}`;
+  const dir = makeTmpDir();
+  writeVocab(dir, `- name: "${name}"\n- name: later\n`);
+  const { topics, stderr } = matchCapturingStderr(
+    'PRIVATE later',
+    loadVocabularyOrThrow(dir),
+  );
+  assert.deepEqual(topics, ['later']);
+  assert.equal(stderr.split('\n').length, 2, 'one line');
+  assert.match(
+    stderr,
+    /^memory-router: topics\.yml: topic 'big x+' pattern ".*" failed with SyntaxError, treated as no match\n$/,
+  );
+  assert.ok(!stderr.includes('PRIVATE'));
+});
