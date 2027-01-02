@@ -3,7 +3,7 @@ type: invariant
 title: Base snapshot lifecycle and per-path advance
 description: Every reader and writer of stateDir/base, when each one moves it, the per-path rule a successful push applies, how queued snapshots chain their bases inside one push, and the three filterUnmappedBaseMap call sites that keep unmapped hub paths out of it.
 tags: [base-snapshot, merge, pull, push, restore, invariant]
-timestamp: 2026-10-13T19:30:31Z
+timestamp: 2027-01-02T07:31:47Z
 sources:
   - packages/agent-memory-sync/src/memory-sync/state-store.ts
   - packages/agent-memory-sync/src/memory-sync/pull.ts

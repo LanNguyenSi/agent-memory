@@ -3,7 +3,7 @@ type: runbook
 title: Responding to a stopped or refused sync run
 description: Per exit code (5, 6, 7, 8, 9, 12, 13), what state a stopped run leaves behind and the next step, taken from the remediation text each refusal prints.
 tags: [runbook, exit-codes, recovery, restore, mass-delete]
-timestamp: 2026-10-13T19:30:31Z
+timestamp: 2027-01-02T07:31:47Z
 sources:
   - packages/agent-memory-sync/src/errors.ts
   - packages/agent-memory-sync/src/memory-sync/guards.ts

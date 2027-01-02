@@ -3,7 +3,7 @@ type: module
 title: Configuration resolution and precedence
 description: How resolveRunConfig builds the run configuration. Config file path order, the merge order of defaults, config file, environment and CLI options, the settings derived afterwards, which CLI options carry no default, and how invalid JSON is reported.
 tags: [config, precedence, environment, cli, defaults]
-timestamp: 2026-10-13T19:30:31Z
+timestamp: 2027-01-02T07:31:47Z
 sources:
   - packages/agent-memory-sync/src/config/loader.ts
   - packages/agent-memory-sync/src/commands/run.ts
