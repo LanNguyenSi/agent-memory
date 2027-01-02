@@ -79,14 +79,21 @@ sources:
      again. If it stops on a snapshot that is not intact, check the
      snapshot store at `stateDir/snapshots/<destination>/` for free space,
      permissions, another process removing generations, or the clock
-     (`packages/agent-memory-sync/src/memory-sync/pull.ts:436-441#"removing generations, or the machine"`).
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:471-476#"removing generations, or the machine"`).
+   - If a pull stops on a path that lies below a symbolic-link directory
+     inside a destination, that directory points outside the destination;
+     replace the link with a regular file or directory and run again. The
+     stop repeats, and a `sync` (which runs the pull first) publishes
+     nothing, until it is replaced
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:431-434#"then run the pull again"`).
    - If a destination restore stops, fix the permission or the entry at the
-     named path, or the alias it names, then run the restore again
-     (`packages/agent-memory-sync/src/commands/restore.ts:503-506#"then run the restore again"`).
+     named path, replace it if it is a symbolic link, or fix the alias it
+     names, then run the restore again
+     (`packages/agent-memory-sync/src/commands/restore.ts:517-520#"then run the restore again"`).
 6. **Exit 13, stopped part way.** Some files were already written or
    removed; the message lists them and the snapshot generations that hold
    their previous content
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:792#"--from-snapshot <id>)"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:828#"--from-snapshot <id>)"`).
    The base snapshot did not move, so running the command again applies the
    rest, but every rerun that writes a snapshot rotates older generations
    away. Copy the named generation directory aside, or pause the scheduled
@@ -113,4 +120,4 @@ sources:
 - After `restore --from-commit`, the base snapshot for the destination
   matches the current hub tree, so the next push publishes the recovered
   files
-  (`packages/agent-memory-sync/src/commands/restore.ts:78-81#"the next push publishes the recovered files as additions"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:84-87#"the next push publishes the recovered files as additions"`).

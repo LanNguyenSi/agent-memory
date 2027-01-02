@@ -233,6 +233,7 @@ test("restore: a dangling symlink at a path the restore must write stops before 
     const result = ctx.restore(true);
     assert.equal(result.status, 12, `attempt ${attempt}: ${result.stderr}`);
     assert.match(result.stderr, /restore stopped: .*note-0\.md is a symlink whose target does not exist/);
+    assert.match(result.stderr, /That path is a symbolic link, so replace the link with a regular file or directory\./);
   }
 
   assert.deepEqual(fs.readdirSync(ctx.snapshotDir).sort(), ctx.generations, "no generation was written or dropped");

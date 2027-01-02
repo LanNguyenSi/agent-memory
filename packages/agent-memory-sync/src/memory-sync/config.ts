@@ -1,4 +1,4 @@
-const { existsSync, readdirSync, readFileSync, statSync } = require("node:fs");
+const { existsSync, lstatSync, readdirSync, readFileSync, statSync } = require("node:fs");
 const path = require("node:path");
 const { CliError } = require("../errors");
 
@@ -370,6 +370,65 @@ function mapRemotePathToLocalTarget(
   return null;
 }
 
+// The first path component below `sourceRoot` that is a symbolic link, walked
+// for every write target and returned with the target it leads to, or null.
+// A write follows a symbolic link, so writing `absolutePath` when a directory
+// on the way to it is a link sends the bytes to wherever the link points,
+// outside the configured destination.
+//
+// The walk starts at `sourceRoot` (the configured source of the syncPaths
+// entry that claimed the target) and only looks at the components BELOW it:
+// the source itself and everything above it are the operator's own
+// configuration and may be links (a real source directory symlinked out of
+// the workspace, and on macOS a temporary directory below a /var link). A
+// component is walked one at a time with `lstatSync`, so the walk stops at the
+// first component that does not exist (nothing below it is there to follow)
+// and never follows a link itself.
+//
+// This is the check behind both restore's refusal to write through a link and
+// pull's refusal to apply a plan that would write or delete through one; the
+// callers raise their own command-specific message. It sees the links that are
+// present when it runs, not one swapped in afterwards, and not hard links.
+function findLinkedWriteTarget(targets: Array<{ absolutePath: string; sourceRoot: string }>): {
+  linkPath: string;
+  targetPath: string;
+} | null {
+  for (const { absolutePath, sourceRoot } of targets) {
+    let current = sourceRoot;
+    for (const component of path.relative(sourceRoot, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      let isLink: boolean;
+      try {
+        isLink = lstatSync(current).isSymbolicLink();
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") {
+          break;
+        }
+        throw error;
+      }
+      if (isLink) {
+        return { linkPath: current, targetPath: absolutePath };
+      }
+    }
+  }
+
+  return null;
+}
+
+// Whether something is at `absolutePath` and is itself a symbolic link. Used
+// by the callers that build a remediation message to say, for a path that
+// stopped a run, that the entry there is a link to replace rather than a
+// plain file whose permissions to fix. Never throws: an unreadable or absent
+// path is simply not reported as a link.
+function isSymbolicLinkPath(absolutePath: string): boolean {
+  try {
+    return lstatSync(absolutePath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 function toRepositoryRelativePath(config: RunConfig, remoteRelativePath: string): string {
   return path.posix.join(config.repositorySubdir, normalizeRemoteRelativePath(remoteRelativePath));
 }
@@ -479,6 +538,8 @@ module.exports = {
   collectLocalSyncFiles,
   filterOwnerScopedBaseMap,
   filterUnmappedBaseMap,
+  findLinkedWriteTarget,
+  isSymbolicLinkPath,
   mapRemotePathToLocalAbsolute,
   mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,

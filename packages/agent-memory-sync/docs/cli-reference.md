@@ -50,6 +50,16 @@ Options:
 refusing the checkout, and takes no snapshot, removes no local file and
 moves no base snapshot.
 
+`run --mode pull` (and the pull half of the default `--mode sync`) never
+writes or deletes through a symbolic link inside a destination. Before it
+writes, removes or snapshots anything, and for a `--dry-run` too, it walks
+every path its plan touches from the configured source down and refuses with
+exit `12` when a directory below that source is a link, naming the link:
+replace it with a regular file or directory and run the command again. A
+configured source that is itself a link is followed. The stop is persistent,
+so each scheduled pull stops at it, and with it the push half of a `sync`,
+until the link is replaced. See [sync-behavior.md](sync-behavior.md).
+
 ## `watch [profile]`
 
 Watch the local workspace and push a snapshot commit per debounce window.

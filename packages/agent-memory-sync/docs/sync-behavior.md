@@ -130,8 +130,8 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   alias, so it errs on the side of not deleting. On a case-sensitive
   filesystem two files that differ only by case are two inodes and restore as
   before. `pull` and `push` are not covered by this check.
-- **Restores never write through a link inside a destination**: a write
-  follows a symbolic link, so both forms, `restore <sha>` and `restore
+- **Restore and pull never write through a link inside a destination**: a write
+  follows a symbolic link, so both restore forms, `restore <sha>` and `restore
 <profile> <destination> --from-commit|--from-snapshot`, look at every write
   target before the first write, and for a `--dry-run` too. A target is
   refused when it, or any directory between it and the configured source it
@@ -143,9 +143,30 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   keeps working, as do links above it. The destination form runs this after
   the two checks above, so any link that the writability or the alias check
   already refuses (a dangling one and one to a file it would remove among
-  them) is reported in that check's words. The check covers links present when it
+  them) is reported in that check's words, which now add, for a link cause,
+  that the link has to be replaced. The check covers links present when it
   runs, not one put in place between the check and the write, and not hard
-  links. `pull` and `push` are not covered by this check.
+  links. The component walk is shared with `pull` (the next bullet); `push` is
+  not covered by it: a push writes no hub content into the workspace, and the
+  local deletions of `--accept-mass-delete` stop at a path the sync does not
+  collect.
+- **A pull never writes or deletes through a link inside a destination**:
+  before it writes, removes or snapshots anything, and for a `--dry-run` too,
+  `pull` runs the same component walk over every path its plan writes or
+  removes, from each path's configured source down, so a link there is caught
+  with the same exemptions (a configured source that is itself a link, and
+  links above it, keep working). A peer that adds a new file below a linked
+  directory would otherwise have the pull write it outside the destination (a
+  removal reached through a link would delete outside as well). The pull
+  stops with `12`, names the link and says to replace it, writes and removes
+  nothing in any destination and moves neither a snapshot nor the base, so the
+  same command can be repeated. Because the cause is persistent, every
+  scheduled `pull` stops at it, and with it the push half of a `sync` (which
+  runs the pull first and fails loudly on any non-network pull error), until
+  the link is replaced; `run <profile> --mode sync` publishes nothing while it
+  is in place. When the link sits at a path the hub created and that already
+  exists on disk, the collectability stop (a path no snapshot can hold) fires
+  first, and its message likewise says to replace the link.
 
 ## Deletion guards
 

@@ -278,6 +278,7 @@ test("pull: a symlink at a hub-created path stops with exit 12 and leaves the li
 
   assert.equal(result.status, 12, result.stderr);
   assert.match(result.stderr, /pull stopped: notes\/n7\.md exists on disk but is not a regular file the sync collects/);
+  assert.match(result.stderr, /That path is a symbolic link, so replace it with a regular file or directory\./);
   assert.match(result.stderr, /move notes\/n7\.md aside and run the pull again/);
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true, "the symlink is still a symlink");
   assert.equal(readText(targetPath), "precious\n", "the symlink target is unchanged");
@@ -373,4 +374,192 @@ test("pull --dry-run still previews a plan the real run accepts", () => {
   assert.equal(JSON.parse(dryRun.stdout).runs[0].status, "dry-run");
   assertUntouched(ctx, ["notes"]);
   assert.deepEqual(ctx.snapshotIds("notes"), []);
+});
+
+// The component walk of the restore link check, run over the pull plan: a link
+// below a configured source and above a path the plan writes or removes would
+// send that write outside the destination. A configured source that is itself a
+// link, and links above it, are the operator's own configuration and keep
+// working.
+
+// Peer commits `hubPath` to the hub; the destination's directory tree on this
+// machine then holds `linkRel` (relative to the workspace) as a symlink to a
+// fresh outside directory.
+function peerCommitsBelowLink(ctx: ReturnType<typeof setup>, hubPath: string, peerName: string) {
+  const peer = cloneRemote(ctx.remoteDir, ctx.root, peerName);
+  writeText(path.join(peer, "shared", hubPath), "from the hub\n");
+  git(["add", "-A"], peer);
+  git(["commit", "-m", `peer adds ${hubPath}`], peer);
+  git(["push", "origin", "HEAD:main"], peer);
+}
+
+function outsideEntries(dir: string): string[] {
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+}
+
+test("pull: a linked directory inside a destination stops with exit 12 and writes nothing outside", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const ctx = setup("pull-fc-linked-dir", ["notes"]);
+  peerCommitsBelowLink(ctx, "notes/sub/new.md", "peer-linked");
+  const outside = path.join(ctx.root, "outside-sub");
+  fs.mkdirSync(outside, { recursive: true });
+  const link = path.join(ctx.workspace, "notes", "sub");
+  if (!symlinkOrSkip(t, outside, link)) {
+    return;
+  }
+  const baseBefore = ctx.base();
+
+  const result = ctx.pull([]);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(link)} is a symbolic link, so writing`));
+  assert.match(
+    result.stderr,
+    /Nothing was written or removed in any destination, no snapshot was written and the base snapshot was not moved/
+  );
+  assert.match(result.stderr, /Replace the link with a regular file or directory, then run the pull again/);
+  assert.deepEqual(outsideEntries(outside), [], "nothing was written outside the destination");
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true, "the linked directory is still a link");
+  assert.equal(readText(path.join(ctx.workspace, "notes", "n1.md")), "notes 1\n", "no local file was touched");
+  assert.deepEqual(ctx.snapshotIds("notes"), [], "no snapshot was written");
+  assert.deepEqual(ctx.base(), baseBefore, "the base snapshot did not move");
+});
+
+test("pull: a file in a new directory below a linked directory is stopped too", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const ctx = setup("pull-fc-linked-newdir", ["notes"]);
+  peerCommitsBelowLink(ctx, "notes/sub/deeper/new.md", "peer-linked-deep");
+  const outside = path.join(ctx.root, "outside-sub");
+  fs.mkdirSync(outside, { recursive: true });
+  const link = path.join(ctx.workspace, "notes", "sub");
+  if (!symlinkOrSkip(t, outside, link)) {
+    return;
+  }
+  const baseBefore = ctx.base();
+
+  const result = ctx.pull([]);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(link)} is a symbolic link`));
+  assert.deepEqual(outsideEntries(outside), [], "nothing was written outside the linked directory");
+  assert.deepEqual(ctx.base(), baseBefore, "the base snapshot did not move");
+});
+
+test("pull --dry-run refuses a linked directory the real pull refuses", (t: { skip: (reason: string) => void }) => {
+  const ctx = setup("pull-fc-linked-dry", ["notes"]);
+  peerCommitsBelowLink(ctx, "notes/sub/new.md", "peer-linked-dry");
+  const outside = path.join(ctx.root, "outside-sub");
+  fs.mkdirSync(outside, { recursive: true });
+  const link = path.join(ctx.workspace, "notes", "sub");
+  if (!symlinkOrSkip(t, outside, link)) {
+    return;
+  }
+  const baseBefore = ctx.base();
+
+  const dryRun = runCli(
+    ["run", "default", "--config", ctx.configPath, "--mode", "pull", "--dry-run", "--output", "json"],
+    { env: faultEnv([]), expectFailure: true }
+  );
+  const real = ctx.pull([]);
+
+  assert.equal(dryRun.status, 12, dryRun.stderr);
+  assert.equal(real.status, 12, real.stderr);
+  assert.match(dryRun.stderr, new RegExp(`${escapeRegExp(link)} is a symbolic link`));
+  assert.match(dryRun.stderr, /Replace the link with a regular file or directory/);
+  assert.deepEqual(outsideEntries(outside), [], "the dry run wrote nothing outside");
+  assert.deepEqual(ctx.snapshotIds("notes"), [], "no snapshot was written");
+  assert.deepEqual(ctx.base(), baseBefore, "the base snapshot did not move");
+});
+
+test("pull: a linked directory in one destination stops the whole plan and writes or removes nothing in any", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const destinations = ["alpha", "beta"];
+  const ctx = setup("pull-fc-linked-two", destinations);
+  // A pending deletion, edit and addition in every destination ...
+  ctx.peerChanges("peer-two");
+  // ... plus a new file below the directory the plan must refuse on in alpha.
+  peerCommitsBelowLink(ctx, "alpha/sub/new.md", "peer-two-linked");
+  const outside = path.join(ctx.root, "outside-sub");
+  fs.mkdirSync(outside, { recursive: true });
+  const link = path.join(ctx.workspace, "alpha", "sub");
+  if (!symlinkOrSkip(t, outside, link)) {
+    return;
+  }
+  const baseBefore = ctx.base();
+
+  const result = ctx.pull([]);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(link)} is a symbolic link`));
+  assert.deepEqual(outsideEntries(outside), [], "nothing was written outside");
+  for (const destination of destinations) {
+    assert.equal(
+      readText(path.join(ctx.workspace, destination, "n0.md")),
+      `${destination} 0\n`,
+      `${destination}: the removal was withheld`
+    );
+    assert.equal(
+      readText(path.join(ctx.workspace, destination, "n1.md")),
+      `${destination} 1\n`,
+      `${destination}: the overwrite was withheld`
+    );
+    assert.equal(
+      fs.existsSync(path.join(ctx.workspace, destination, "n9.md")),
+      false,
+      `${destination}: the addition was withheld`
+    );
+  }
+  assert.deepEqual(ctx.snapshotIds("alpha"), [], "no snapshot for alpha");
+  assert.deepEqual(ctx.snapshotIds("beta"), [], "no snapshot for beta");
+  assert.deepEqual(ctx.base(), baseBefore, "the base snapshot did not move");
+});
+
+test("pull applies into a configured source that is itself a link, and keeps the link", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const root = createSandbox("pull-fc-linked-source");
+  const remoteDir = initBareRemote(root);
+  const workspace = path.join(root, "workspace");
+  const real = path.join(root, "real", "logs");
+  const configPath = path.join(root, "config.json");
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(real, { recursive: true });
+  writeText(path.join(real, "n0.md"), "logs 0\n");
+  fs.mkdirSync(workspace, { recursive: true });
+  try {
+    fs.symlinkSync(real, path.join(workspace, "logs"));
+  } catch {
+    t.skip("symlinks are not available on this platform");
+    return;
+  }
+  writeProjectConfig(configPath, {
+    profile: "default",
+    rootDir: workspace,
+    remoteUrl: remoteDir,
+    branch: "main",
+    repositorySubdir: "shared",
+    stateDir,
+    conflictStrategy: "inline-markers",
+    syncPaths: [{ source: "logs", destination: "logs", kind: "directory" }]
+  });
+  runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
+
+  const peer = cloneRemote(remoteDir, root, "peer-src");
+  writeText(path.join(peer, "shared", "logs", "n1.md"), "from the hub\n");
+  git(["add", "-A"], peer);
+  git(["commit", "-m", "peer adds n1"], peer);
+  git(["push", "origin", "HEAD:main"], peer);
+
+  const result = runCli(["run", "default", "--config", configPath, "--mode", "pull", "--output", "json"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    readText(path.join(real, "n1.md")),
+    "from the hub\n",
+    "the pull wrote through the configured source link"
+  );
+  assert.equal(fs.lstatSync(path.join(workspace, "logs")).isSymbolicLink(), true, "the source link is intact");
 });

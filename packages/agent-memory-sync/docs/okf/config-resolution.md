@@ -29,7 +29,7 @@ precedence surprises below come from.
 - `loadConfig`, `resolveRunConfig` and `requireRemoteUrl`, called in that
   order by `run`, `watch` and `restore`; `restore --from-snapshot` skips
   `requireRemoteUrl`, since it reads only the state directory
-  (`packages/agent-memory-sync/src/commands/restore.ts:129#"requireRemoteUrl(resolved);"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:135#"requireRemoteUrl(resolved);"`).
 - `readPersistedConfig`, `writePersistedConfig`, `getConfigValue`,
   `setConfigValue`, used by the `config` subcommands.
 
@@ -103,11 +103,11 @@ environment value applies:
   (`packages/agent-memory-sync/src/commands/watch.ts:88#"...outputOverrides(command, options),"`).
 - `restore` does the same for `--output`, `--verbose`, `--quiet` and
   `--no-color`
-  (`packages/agent-memory-sync/src/commands/restore.ts:120#"...outputOverrides(command, options),"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:126#"...outputOverrides(command, options),"`).
   Its profile comes from the first positional only in the
   `--from-commit`/`--from-snapshot` form; the older `restore <sha>` form
   passes no profile
-  (`packages/agent-memory-sync/src/commands/restore.ts:119#"? undefined : mode.profile"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:125#"? undefined : mode.profile"`).
 
 The profile is `AGENT_MEMORY_SYNC_PROFILE` or the config file's `profile`
 when no positional is given, and `default` when none of the three is set

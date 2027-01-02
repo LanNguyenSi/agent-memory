@@ -3,7 +3,10 @@ const path = require("node:path");
 const {
   collectLocalSyncFiles,
   filterUnmappedBaseMap,
+  findLinkedWriteTarget,
+  isSymbolicLinkPath,
   mapRemotePathToLocalAbsolute,
+  mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,
   ownerMismatchNote,
   resolveSyncPathEntries
@@ -258,8 +261,8 @@ async function performPull(config: PullConfig, options: PullOptions) {
       continue;
     }
 
-    const localAbsolutePath = mapRemotePathToLocalAbsolute(config, remoteRelativePath, resolvedSyncPathEntries);
-    if (!localAbsolutePath) {
+    const mappedTarget = mapRemotePathToLocalTarget(config, remoteRelativePath, resolvedSyncPathEntries);
+    if (!mappedTarget) {
       // No configured syncPaths entry maps this remote path back to a local
       // destination, so nothing is ever written or deleted for it below.
       // Reporting-honesty fix (agent-tasks e4b5552a): this used to land in
@@ -291,7 +294,11 @@ async function performPull(config: PullConfig, options: PullOptions) {
 
     plan.push({
       remoteRelativePath,
-      localAbsolutePath,
+      localAbsolutePath: mappedTarget.absolutePath,
+      // The source of the syncPaths entry that claimed this path, so the link
+      // guard below can tell the configured components from the ones below
+      // them (a configured source that is itself a link must keep working).
+      sourceRoot: mappedTarget.sourceRoot,
       content: mergeResult.content,
       // A write onto a file that is already there replaces bytes that exist
       // nowhere else once it lands, which is what makes it worth a snapshot;
@@ -390,13 +397,41 @@ async function performPull(config: PullConfig, options: PullOptions) {
   // dry-run return: --dry-run must not preview a plan the real run refuses.
   const uncollectedPath = findUncollectedPlanPath(plan, localFiles);
   if (uncollectedPath !== null) {
+    const uncollectedEntry = plan.find((entry) => entry.remoteRelativePath === uncollectedPath);
+    const linkNote =
+      uncollectedEntry !== undefined && isSymbolicLinkPath(uncollectedEntry.localAbsolutePath)
+        ? "That path is a symbolic link, so replace it with a regular file or directory. "
+        : "";
     throw new AdoptionSnapshotNotIntactError(
       `pull stopped: ${uncollectedPath} exists on disk but is not a regular file the sync collects ` +
         "(a symlink, a directory, a file whose name differs from the hub path only by case or Unicode " +
         "normalization, or a file created after the run collected its files), so no pre-apply snapshot can hold " +
-        "a copy of it. No local file was written or removed, no snapshot was written and the base snapshot was " +
-        "not moved; run the pull again first. Only if it stops again at the same path, move " +
+        `a copy of it. ${linkNote}No local file was written or removed, no snapshot was written and the base ` +
+        "snapshot was not moved; run the pull again first. Only if it stops again at the same path, move " +
         `${uncollectedPath} aside and run the pull again`
+    );
+  }
+
+  // A symbolic link anywhere below a configured source, and above a path this
+  // plan writes or removes, would send that write outside the destination (a
+  // removal reached through it deletes outside as well). The component walk is
+  // shared with restore (findLinkedWriteTarget in ./config.ts): it looks only
+  // at the components below each path's configured source, so a source that
+  // is itself a link, and everything above it, keep working. This runs over
+  // the whole plan before the dry-run return and before any snapshot, so
+  // --dry-run refuses the plan the real run would refuse and a persistent
+  // link stops every scheduled pull (and with it the push of a `sync`)
+  // without writing a snapshot generation and rotating an older one away on
+  // each tick. Nothing has been touched, so the workspace and the base
+  // snapshot are as this run found them and the same command can be repeated.
+  const linkedTarget = findLinkedWriteTarget(
+    plan.map((entry) => ({ absolutePath: entry.localAbsolutePath, sourceRoot: entry.sourceRoot }))
+  );
+  if (linkedTarget) {
+    throw new AdoptionSnapshotNotIntactError(
+      `pull stopped: ${linkedTarget.linkPath} is a symbolic link, so writing ${linkedTarget.targetPath} would ` +
+        "follow it. Nothing was written or removed in any destination, no snapshot was written and the base " +
+        "snapshot was not moved. Replace the link with a regular file or directory, then run the pull again"
     );
   }
 
@@ -562,6 +597,7 @@ function keepPreviousBaseEntries(
 interface PullPlanEntry {
   remoteRelativePath: string;
   localAbsolutePath: string;
+  sourceRoot: string;
   content: string | null;
   overwrite: boolean;
 }

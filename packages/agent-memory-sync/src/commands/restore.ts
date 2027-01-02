@@ -12,7 +12,13 @@ const path = require("node:path");
 const { loadConfig, requireRemoteUrl, resolveRunConfig } = require("../config/loader");
 const { CliError, RestoreDestinationNotWritableError, RestoreSourceNotFoundError } = require("../errors");
 const { acquireStateDirLock } = require("../memory-sync/lock");
-const { collectLocalSyncFiles, mapRemotePathToLocalTarget, resolveSyncPathEntries } = require("../memory-sync/config");
+const {
+  collectLocalSyncFiles,
+  findLinkedWriteTarget,
+  isSymbolicLinkPath,
+  mapRemotePathToLocalTarget,
+  resolveSyncPathEntries
+} = require("../memory-sync/config");
 const { GitClient } = require("../memory-sync/git-client");
 const { readPreApplySnapshot, writePreApplySnapshot } = require("../memory-sync/pre-apply-snapshot");
 const { findAliasedRestorePath } = require("../memory-sync/restore-alias");
@@ -498,10 +504,18 @@ async function restoreDestination(
     removable.map((file: { absolutePath: string }) => file.absolutePath)
   );
   if (blocked) {
+    // A link that stopped the write is not a plain file to fix the
+    // permissions on: it has to be replaced. The general remediation stays
+    // for every other cause (a read-only directory, a file that is not
+    // writable, a parent that is not a directory).
+    const linkNote = isSymbolicLinkPath(blocked.absolutePath)
+      ? "That path is a symbolic link, so replace the link with a regular file or directory. "
+      : "";
     throw new RestoreDestinationNotWritableError(
       `restore stopped: ${blocked.absolutePath} ${blocked.reason}. No file was written or removed and no pre-apply ` +
-        "snapshot was taken, so every existing snapshot generation is still there. Fix the permissions or the " +
-        "entry at that path, then run the restore again"
+        "snapshot was taken, so every existing snapshot generation is still there. " +
+        linkNote +
+        "Fix the permissions or the entry at that path, then run the restore again"
     );
   }
 
@@ -603,30 +617,17 @@ async function restoreDestination(
 // bytes to wherever the link points. Both restore forms call this with every
 // write target before their first write and for a dry run too. The source
 // itself and everything above it are the operator's configuration and may be
-// links. A link put in place after this check is not seen.
+// links. A link put in place after this check is not seen. The walk itself is
+// shared with pull (findLinkedWriteTarget in ../memory-sync/config.ts); only
+// the message is restore's.
 function refuseLinkedRestoreTargets(targets: Array<{ absolutePath: string; sourceRoot: string }>): void {
-  for (const { absolutePath, sourceRoot } of targets) {
-    let current = sourceRoot;
-    for (const component of path.relative(sourceRoot, absolutePath).split(path.sep).filter(Boolean)) {
-      current = path.join(current, component);
-      let isLink: boolean;
-      try {
-        isLink = lstatSync(current).isSymbolicLink();
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT" || code === "ENOTDIR") {
-          break;
-        }
-        throw error;
-      }
-      if (isLink) {
-        throw new RestoreDestinationNotWritableError(
-          `restore stopped: ${current} is a symbolic link, so writing ${absolutePath} would follow it. No file ` +
-            "was written or removed and no pre-apply snapshot was taken. Replace the link with a regular file " +
-            "or directory, then run the restore again"
-        );
-      }
-    }
+  const linked = findLinkedWriteTarget(targets);
+  if (linked) {
+    throw new RestoreDestinationNotWritableError(
+      `restore stopped: ${linked.linkPath} is a symbolic link, so writing ${linked.targetPath} would follow it. ` +
+        "No file was written or removed and no pre-apply snapshot was taken. Replace the link with a regular file " +
+        "or directory, then run the restore again"
+    );
   }
 }
 

@@ -34,7 +34,7 @@ behind it makes the next push delete the hub file.
   whatever the merged local result. A path merged three ways, one written
   with inline conflict markers, and one with only a local edit can all end
   with local content that differs from the hub while the base equals the hub
-  (`packages/agent-memory-sync/src/memory-sync/pull.ts:292-295#"content: mergeResult.content,"`).
+  (`packages/agent-memory-sync/src/memory-sync/pull.ts:299-302#"content: mergeResult.content,"`).
   The one exception is a path pull refuses because its hub copy carries
   conflict markers and local differs from it; such a path keeps its
   previous entry, or stays absent.
@@ -62,7 +62,7 @@ Readers:
 
 - Pull reads the stored map unfiltered and uses it for the merge and the
   guards
-  (`packages/agent-memory-sync/src/memory-sync/pull.ts:105#"stateStore.readBaseSnapshots()"`).
+  (`packages/agent-memory-sync/src/memory-sync/pull.ts:108#"stateStore.readBaseSnapshots()"`).
 - Push reads it through `filterOwnerScopedBaseMap` and then
   `filterUnmappedBaseMap`
   (`packages/agent-memory-sync/src/memory-sync/push.ts:132#"let currentBaseMap = filterUnmappedBaseMap(config, filterOwnerScopedBaseMap("`),
@@ -78,11 +78,11 @@ Writers, each with its trigger:
   replaces the base with the hub tree it fetched, filtered to mapped paths.
   A path whose hub copy carries conflict markers, which pull refused to
   merge, keeps its previous entry or stays absent
-  (`packages/agent-memory-sync/src/memory-sync/pull.ts:512-514#"keepPreviousBaseEntries(filterUnmappedBaseMap(config, remoteMap)"`,
-  `packages/agent-memory-sync/src/memory-sync/pull.ts:546-560#"return result;"`).
+  (`packages/agent-memory-sync/src/memory-sync/pull.ts:547-549#"keepPreviousBaseEntries(filterUnmappedBaseMap(config, remoteMap)"`,
+  `packages/agent-memory-sync/src/memory-sync/pull.ts:581-595#"return result;"`).
   Every guard and snapshot check of the pull runs before this line, and a
   dry run returns earlier still
-  (`packages/agent-memory-sync/src/memory-sync/pull.ts:403-406#"dry-run"`).
+  (`packages/agent-memory-sync/src/memory-sync/pull.ts:438-441#"dry-run"`).
 - **Push**, after `git push` succeeded, advances the base per path with
   `nextBaseAfterPush`, starting from the stored base read again from disk
   (`packages/agent-memory-sync/src/memory-sync/push.ts:412-427#"finalRemoteFiles"`).
@@ -99,18 +99,18 @@ Writers, each with its trigger:
 - **`run --accept-mass-delete`** on the push side removes the adopted
   paths from the stored base right after removing their local copies,
   before the merge and the push run
-  (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:243-247#"replaceBaseSnapshots(storedBase)"`).
+  (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:248-252#"replaceBaseSnapshots(storedBase)"`).
   If the push then fails, the adoption stays.
 - **`restore --from-commit`** drops every entry under the restored
   destination
-  (`packages/agent-memory-sync/src/commands/restore.ts:743-745#"delete stored[key];"`)
+  (`packages/agent-memory-sync/src/commands/restore.ts:744-746#"delete stored[key];"`)
   and records the destination's files from the current hub tree, not from
   the restored commit
-  (`packages/agent-memory-sync/src/commands/restore.ts:777#"stateStore.replaceBaseSnapshots(stored);"`),
+  (`packages/agent-memory-sync/src/commands/restore.ts:778#"stateStore.replaceBaseSnapshots(stored);"`),
   so the next push sees the restored files as local changes against the
   hub and publishes them. `restore --from-snapshot` and the
   `restore <sha>` form do not touch the base
-  (`packages/agent-memory-sync/src/commands/restore.ts:576-577#"notes = moveBaseToCurrentRemote("`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:590-591#"notes = moveBaseToCurrentRemote("`).
 
 ## Chaining across queued snapshots in one push
 
@@ -148,7 +148,7 @@ a deletion published from this machine.
 
 Pull checks, before the merge, for a path that has a local copy, no base
 entry and no hub copy, and skips it as protected
-(`packages/agent-memory-sync/src/memory-sync/pull.ts:190-194#"protectedFiles.push(remoteRelativePath);"`).
+(`packages/agent-memory-sync/src/memory-sync/pull.ts:193-197#"protectedFiles.push(remoteRelativePath);"`).
 Such a file is a candidate for the next push. Because pull's base write
 contains hub paths only, the file still has no base entry after the pull,
 and the protection holds on every later pull until a push publishes it.

@@ -104,6 +104,7 @@ test("accept-mass-delete: a lost path the sync does not collect stops N+1 runs b
       result.stderr,
       /run the push again first\. Only if it stops again at the same path, move notes\/T0\.md aside/
     );
+    assert.match(result.stderr, /That path is a symbolic link, so replace it with a regular file or directory\./);
   }
 
   assert.deepEqual(

@@ -496,7 +496,10 @@ see docs/cli-reference.md for the full option reference. Neither restore
 form (`restore <sha>` or `restore <profile> <destination>`) writes through a
 symbolic link below a configured source: it stops with exit `12` naming the
 link, which you replace with a regular file or directory; a source that is
-itself a link is followed. `restore`
+itself a link is followed. `pull` (and the pull half of `sync`) runs the same
+walk over the paths it is about to write or remove and stops the same way, so
+a linked directory inside a destination holds up every scheduled pull, and
+with it the push half of a `sync`, until you replace the link. `restore`
 is a one-shot, on-demand command; it does not go through the reachability
 precheck the way `pull`/`push`/`sync` do; an unreachable remote during
 `restore` fails loudly rather than skipping, since a restore you asked for
