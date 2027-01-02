@@ -140,6 +140,8 @@ test("restore: a read-only file the restore must overwrite stops before any snap
     const result = ctx.restore(true);
     assert.equal(result.status, 12, result.stderr);
     assert.match(result.stderr, /restore stopped: .*note-3\.md is not writable\./);
+    assert.match(result.stderr, /Fix the permissions or the entry at that path, then run the restore again/);
+    assert.doesNotMatch(result.stderr, /symbolic link/);
   } finally {
     fs.chmodSync(target, 0o644);
   }
@@ -233,6 +235,8 @@ test("restore: a dangling symlink at a path the restore must write stops before 
     const result = ctx.restore(true);
     assert.equal(result.status, 12, `attempt ${attempt}: ${result.stderr}`);
     assert.match(result.stderr, /restore stopped: .*note-0\.md is a symlink whose target does not exist/);
+    assert.ok(result.stderr.includes(`${link} is a symbolic link, so replace the link with a`), result.stderr);
+    assert.doesNotMatch(result.stderr, /Fix the permissions/);
   }
 
   assert.deepEqual(fs.readdirSync(ctx.snapshotDir).sort(), ctx.generations, "no generation was written or dropped");
@@ -463,3 +467,80 @@ test("restore (file form) writes nothing when a directory on the way to a target
   }
   assert.equal(readText(path.join(ctx.logsDir, "a.md")), "local edit\n");
 });
+
+test("restore (destination form) names a linked directory behind a read-only file, not its permissions", (t: {
+  skip: (reason: string) => void;
+}) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("a read-only file does not stop root");
+    return;
+  }
+  const ctx = setupRestore("restore-linked-readonly");
+  const link = path.join(ctx.logsDir, "sub");
+  const outside = path.join(ctx.root, "outside");
+  fs.renameSync(link, outside);
+  try {
+    fs.symlinkSync(outside, link);
+  } catch {
+    t.skip("symlinks are not available on this platform");
+    return;
+  }
+  const target = path.join(outside, "deep.md");
+  fs.chmodSync(target, 0o444);
+  try {
+    const result = runCli([...(ctx.forms.destination[0] as string[]), "--yes"], { expectFailure: true });
+    assert.equal(result.status, 12, result.stderr);
+    assert.match(result.stderr, /deep\.md is not writable\./);
+    assert.ok(result.stderr.includes(`${link} is a symbolic link, so replace the link with a`), result.stderr);
+    assert.doesNotMatch(result.stderr, /Fix the permissions/);
+  } finally {
+    fs.chmodSync(target, 0o644);
+  }
+});
+
+// pull passes a configured source nested in another entry's source; restore
+// refuses that layout, whichever entry claims the path.
+for (const form of ["file", "destination"] as const) {
+  test(`restore (${form} form) refuses a linked source nested in an earlier entry`, (t: {
+    skip: (reason: string) => void;
+  }) => {
+    restoreIntoNestedSource(t, form);
+  });
+}
+
+function restoreIntoNestedSource(t: { skip: (reason: string) => void }, form: "file" | "destination"): void {
+  const root = createSandbox("restore-nested-source");
+  const remoteDir = initBareRemote(root);
+  const workspaceRoot = path.join(root, "workspace");
+  const configPath = path.join(root, "config.json");
+  const link = path.join(workspaceRoot, "notes", "sub");
+  writeText(path.join(root, "real", "a.md"), "hub a\n");
+  writeText(path.join(workspaceRoot, "notes", "n0.md"), "notes 0\n");
+  try {
+    fs.symlinkSync(path.join(root, "real"), link);
+  } catch {
+    t.skip("symlinks are not available on this platform");
+    return;
+  }
+  writeProjectConfig(configPath, {
+    rootDir: workspaceRoot,
+    remoteUrl: remoteDir,
+    branch: "main",
+    repositorySubdir: "shared",
+    stateDir: path.join(root, "state"),
+    syncPaths: [
+      { source: "notes", destination: "notes", kind: "directory" },
+      { source: "notes/sub", destination: "notes/sub", kind: "directory" }
+    ]
+  });
+  runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
+  const sha = git(["rev-parse", "HEAD"], cloneRemote(remoteDir, root, "inspect")).trim();
+
+  const selected = form === "file" ? [sha] : ["default", "notes", "--from-commit", sha];
+  const result = runCli(["restore", ...selected, "--config", configPath, "--yes", "--output", "json"], {
+    expectFailure: true
+  });
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.ok(result.stderr.includes(`restore stopped: ${link} is a symbolic link`), result.stderr);
+}

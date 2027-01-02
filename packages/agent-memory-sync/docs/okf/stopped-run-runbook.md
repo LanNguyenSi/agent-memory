@@ -3,7 +3,7 @@ type: runbook
 title: Responding to a stopped or refused sync run
 description: Per exit code (5, 6, 7, 8, 9, 12, 13), what state a stopped run leaves behind and the next step, taken from the remediation text each refusal prints.
 tags: [runbook, exit-codes, recovery, restore, mass-delete]
-timestamp: 2027-01-02T07:31:47Z
+timestamp: 2027-01-02T14:54:58Z
 sources:
   - packages/agent-memory-sync/src/errors.ts
   - packages/agent-memory-sync/src/memory-sync/guards.ts
@@ -76,22 +76,29 @@ sources:
    removed and the base snapshot did not move. Run the same command again.
    - If a pull or `--accept-mass-delete` stops again at the same path, that
      path is not a regular file the sync collects; move it aside and run
-     again. If it stops on a snapshot that is not intact, check the
+     again, unless the message names a symbolic link (then replace the link
+     and move nothing aside). If it stops on a snapshot that is not intact, check the
      snapshot store at `stateDir/snapshots/<destination>/` for free space,
      permissions, another process removing generations, or the clock
-     (`packages/agent-memory-sync/src/memory-sync/pull.ts:436-441#"removing generations, or the machine"`).
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:478-483#"removing generations, or the machine"`).
+   - If a pull stops on a path that lies below a symbolic-link directory
+     inside a destination, replace the link with a regular file or directory
+     and run again. The stop repeats, and a `sync` (which runs the pull
+     first) publishes nothing, until it is replaced
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:438-441#"then run the pull again"`).
    - If a destination restore stops, fix the permission or the entry at the
-     named path, or the alias it names, then run the restore again
-     (`packages/agent-memory-sync/src/commands/restore.ts:503-506#"then run the restore again"`).
+     named path (or, if the message names a symbolic link, replace that
+     link), or fix the alias it names, then run the restore again
+     (`packages/agent-memory-sync/src/commands/restore.ts:519-522#"then run the restore again"`).
 6. **Exit 13, stopped part way.** Some files were already written or
    removed; the message lists them and the snapshot generations that hold
    their previous content
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:792#"--from-snapshot <id>)"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:835#"--from-snapshot <id>)"`).
    The base snapshot did not move, so running the command again applies the
    rest, but every rerun that writes a snapshot rotates older generations
    away. Copy the named generation directory aside, or pause the scheduled
    sync, before retrying
-   (`packages/agent-memory-sync/src/errors.ts:193-195#"copy the generation named above aside"`).
+   (`packages/agent-memory-sync/src/errors.ts:195-197#"copy the generation named above aside"`).
    Fix the cause named in the message, then run the command again. To go
    back to the previous content instead, preview and run
    `agent-memory-sync restore <profile> <destination> --from-snapshot <id> --dry-run`,
@@ -113,4 +120,4 @@ sources:
 - After `restore --from-commit`, the base snapshot for the destination
   matches the current hub tree, so the next push publishes the recovered
   files
-  (`packages/agent-memory-sync/src/commands/restore.ts:78-81#"the next push publishes the recovered files as additions"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:84-87#"the next push publishes the recovered files as additions"`).

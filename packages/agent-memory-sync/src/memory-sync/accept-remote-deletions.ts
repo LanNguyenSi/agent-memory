@@ -29,7 +29,12 @@
 // left to publish for them, rather than republishing the files the operator
 // just agreed were deleted.
 const { existsSync, rmSync } = require("node:fs");
-const { mapRemotePathToLocalAbsolute, resolveSyncPathEntries } = require("./config");
+const {
+  findLinkCause,
+  mapRemotePathToLocalAbsolute,
+  mapRemotePathToLocalTarget,
+  resolveSyncPathEntries
+} = require("./config");
 const { assertOverridableCheckout } = require("./guards");
 const { AdoptionSnapshotNotIntactError, PartialApplyError, PARTIAL_APPLY_RETRY_NOTE } = require("../errors");
 const { findPreApplySnapshotProblem, findUncollectedPlanPath, writePreApplySnapshot } = require("./pre-apply-snapshot");
@@ -144,22 +149,40 @@ function acceptRemoteDeletions(input: {
   // path, so the read-back below would refuse it anyway, and the cause is
   // persistent: every retry or scheduled tick would write one more generation
   // and rotate one more of the older ones away before stopping at the same place.
-  const lostEntries: Array<{ remoteRelativePath: string; localAbsolutePath: string }> = [];
+  const lostEntries: Array<{ remoteRelativePath: string; localAbsolutePath: string; walkRoot: string }> = [];
   for (const lostPath of lostPaths) {
-    const localAbsolutePath = mapRemotePathToLocalAbsolute(input.config, lostPath, resolvedEntries);
-    if (localAbsolutePath) {
-      lostEntries.push({ remoteRelativePath: lostPath, localAbsolutePath });
+    const target = mapRemotePathToLocalTarget(input.config, lostPath, resolvedEntries);
+    if (target) {
+      lostEntries.push({
+        remoteRelativePath: lostPath,
+        localAbsolutePath: target.absolutePath,
+        walkRoot: target.walkRoot
+      });
     }
   }
   const uncollectedPath = findUncollectedPlanPath(lostEntries, input.localFiles);
   if (uncollectedPath !== null) {
+    const uncollectedEntry = lostEntries.find((entry) => entry.remoteRelativePath === uncollectedPath);
+    const linkPath =
+      uncollectedEntry === undefined
+        ? null
+        : findLinkCause({
+            absolutePath: uncollectedEntry.localAbsolutePath,
+            sourceRoot: uncollectedEntry.walkRoot
+          });
+    const linkNote =
+      linkPath === null ? "" : `${linkPath} is a symbolic link, so replace it with a regular file or directory. `;
+    const advice =
+      linkPath === null
+        ? `run the push again first. Only if it stops again at the same path, move ${uncollectedPath} aside and ` +
+          "run the push again"
+        : "replace the link, then run the push again";
     throw new AdoptionSnapshotNotIntactError(
       `--accept-mass-delete stopped: ${uncollectedPath} exists on disk but is not a regular file the sync collects ` +
         "(a symlink, a directory, a file whose name differs from the hub path only by case or Unicode " +
         "normalization, or a file created after the run collected its files), so no pre-apply snapshot can hold " +
-        "a copy of it. No local file was removed, no snapshot was written and the base snapshot was not " +
-        "moved; run the push again first. Only if it stops again at the same path, move " +
-        `${uncollectedPath} aside and run the push again`
+        `a copy of it. ${linkNote}No local file was removed, no snapshot was written and the base snapshot was not ` +
+        `moved; ${advice}`
     );
   }
 

@@ -1,4 +1,4 @@
-const { existsSync, readdirSync, readFileSync, statSync } = require("node:fs");
+const { existsSync, lstatSync, readdirSync, readFileSync, statSync } = require("node:fs");
 const path = require("node:path");
 const { CliError } = require("../errors");
 
@@ -320,14 +320,45 @@ function mapRemotePathToLocalAbsolute(
   return mapRemotePathToLocalTarget(config, remoteRelativePath, resolvedEntries)?.absolutePath ?? null;
 }
 
-// The same mapping with the source of the syncPaths entry that claimed the
-// path beside it, for a caller that has to tell the path components the
-// operator configured from the ones below them.
+// The local path `entry` maps the normalized hub path to, or undefined when it
+// does not map it.
+function mapThroughEntry(entry: ResolvedSyncPathEntry, hubPath: string): string | undefined {
+  if (entry.kind === "file") {
+    return hubPath === entry.destination ? entry.absoluteSource : undefined;
+  }
+  if (hubPath !== entry.destination && !hubPath.startsWith(`${entry.destination}/`)) {
+    return undefined;
+  }
+  return path.resolve(entry.absoluteSource, hubPath.slice(entry.destination.length).replace(/^\/+/, ""));
+}
+
+// The deepest configured source among the entries that map `hubPath` to
+// `absolutePath` (the claiming entry is one of them). An entry nested in
+// another counts only if it names the same file for the same hub path: a
+// source that merely contains the local path, reached under another hub path,
+// says nothing about the links this hub path may go through.
+function mostSpecificSource(entries: ResolvedSyncPathEntry[], hubPath: string, absolutePath: string): string {
+  const localPath = path.resolve(absolutePath);
+  return entries
+    .filter((entry) => {
+      const mapped = mapThroughEntry(entry, hubPath);
+      return mapped !== undefined && path.resolve(mapped) === localPath;
+    })
+    .map((entry) => path.resolve(entry.absoluteSource))
+    .reduce((deepest, source) => (source.length > deepest.length ? source : deepest));
+}
+
+// The same mapping with the two places a link walk can start from beside it,
+// for a caller that has to tell the path components the operator configured
+// from the ones below them: `sourceRoot`, the source of the syncPaths entry
+// that claimed the path (what restore walks from), and `walkRoot`, the source
+// of the most specific entry that maps this hub path to this local path (what
+// pull and accept-remote-deletions walk from).
 function mapRemotePathToLocalTarget(
   config: RunConfig,
   remoteRelativePath: string,
   resolvedEntries?: ResolvedSyncPathEntry[]
-): { absolutePath: string; sourceRoot: string } | null {
+): { absolutePath: string; sourceRoot: string; walkRoot: string } | null {
   let normalizedRemotePath: string;
   try {
     normalizedRemotePath = normalizeRemoteRelativePath(remoteRelativePath);
@@ -350,24 +381,84 @@ function mapRemotePathToLocalTarget(
   const entries = resolvedEntries || resolveSyncPathEntries(config);
 
   for (const entry of entries) {
-    if (entry.kind === "file" && normalizedRemotePath === entry.destination) {
-      return { absolutePath: entry.absoluteSource, sourceRoot: entry.absoluteSource };
+    const absolutePath = mapThroughEntry(entry, normalizedRemotePath);
+    if (absolutePath === undefined) {
+      continue;
     }
-
     if (
       entry.kind === "directory" &&
-      (normalizedRemotePath === entry.destination || normalizedRemotePath.startsWith(`${entry.destination}/`))
+      absolutePath !== entry.absoluteSource &&
+      !absolutePath.startsWith(`${entry.absoluteSource}${path.sep}`)
     ) {
-      const relativeSuffix = normalizedRemotePath.slice(entry.destination.length).replace(/^\/+/, "");
-      const resolved = path.resolve(entry.absoluteSource, relativeSuffix);
-      if (resolved !== entry.absoluteSource && !resolved.startsWith(`${entry.absoluteSource}${path.sep}`)) {
-        return null;
+      return null;
+    }
+    return {
+      absolutePath,
+      sourceRoot: entry.absoluteSource,
+      walkRoot: mostSpecificSource(entries, normalizedRemotePath, absolutePath)
+    };
+  }
+
+  return null;
+}
+
+// The first path component below `sourceRoot` that is a symbolic link, walked
+// for every target and returned with the target it leads to, or null. A write
+// follows a symbolic link, so writing `absolutePath` when a directory on the
+// way to it is a link sends the bytes to wherever the link points, outside the
+// configured destination.
+//
+// The walk starts at `sourceRoot` (a configured source; each caller says which,
+// see mapRemotePathToLocalTarget) and only looks at the components BELOW it:
+// the source itself and everything above it are the operator's own
+// configuration and may be links (a real source directory symlinked out of
+// the workspace, and on macOS a temporary directory below a /var link). A
+// component is walked one at a time with `lstatSync`, so the walk stops at the
+// first component that does not exist (nothing below it is there to follow)
+// and never looks behind a link it reports.
+//
+// This is the check behind both restore's refusal to write through a link and
+// pull's refusal to apply a plan that would write or delete through one; the
+// callers raise their own command-specific message. It sees the links that are
+// present when it runs, not one swapped in afterwards, and not hard links.
+function findLinkedWriteTarget(targets: Array<{ absolutePath: string; sourceRoot: string }>): {
+  linkPath: string;
+  targetPath: string;
+} | null {
+  for (const { absolutePath, sourceRoot } of targets) {
+    let current = sourceRoot;
+    for (const component of path.relative(sourceRoot, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      let isLink: boolean;
+      try {
+        isLink = lstatSync(current).isSymbolicLink();
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") {
+          break;
+        }
+        throw error;
       }
-      return { absolutePath: resolved, sourceRoot: entry.absoluteSource };
+      if (isLink) {
+        return { linkPath: current, targetPath: absolutePath };
+      }
     }
   }
 
   return null;
+}
+
+// The linked component, if a link is why a run stopped at `target`, for the
+// callers that build a remediation message: such a path is not one to move
+// aside or to fix the permissions of, since either would act outside the
+// destination. Never throws: a component that cannot be looked at is not
+// reported as a link.
+function findLinkCause(target: { absolutePath: string; sourceRoot: string }): string | null {
+  try {
+    return findLinkedWriteTarget([target])?.linkPath ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function toRepositoryRelativePath(config: RunConfig, remoteRelativePath: string): string {
@@ -479,6 +570,8 @@ module.exports = {
   collectLocalSyncFiles,
   filterOwnerScopedBaseMap,
   filterUnmappedBaseMap,
+  findLinkedWriteTarget,
+  findLinkCause,
   mapRemotePathToLocalAbsolute,
   mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,

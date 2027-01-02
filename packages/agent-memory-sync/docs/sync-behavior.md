@@ -130,8 +130,8 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   alias, so it errs on the side of not deleting. On a case-sensitive
   filesystem two files that differ only by case are two inodes and restore as
   before. `pull` and `push` are not covered by this check.
-- **Restores never write through a link inside a destination**: a write
-  follows a symbolic link, so both forms, `restore <sha>` and `restore
+- **Restore and pull never write through a link inside a destination**: a write
+  follows a symbolic link, so both restore forms, `restore <sha>` and `restore
 <profile> <destination> --from-commit|--from-snapshot`, look at every write
   target before the first write, and for a `--dry-run` too. A target is
   refused when it, or any directory between it and the configured source it
@@ -143,9 +143,41 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   keeps working, as do links above it. The destination form runs this after
   the two checks above, so any link that the writability or the alias check
   already refuses (a dangling one and one to a file it would remove among
-  them) is reported in that check's words. The check covers links present when it
+  them) is reported in that check's words. Where a link is why the
+  writability check stops, its message names the linked component and says to
+  replace it instead of fixing permissions. The check covers links present when it
   runs, not one put in place between the check and the write, and not hard
-  links. `pull` and `push` are not covered by this check.
+  links. The component walk is shared with `pull` (the next bullet); `push` is
+  not covered by it: a push writes no hub content into the workspace, and the
+  local deletions of `--accept-mass-delete` stop at a path the sync does not
+  collect.
+- **A pull never writes or deletes through a link inside a destination**:
+  before it writes, removes or snapshots anything, and for a `--dry-run` too,
+  `pull` runs the same component walk over every path its plan writes or
+  removes, from a configured source down, so a link there is caught with the
+  same exemptions (a configured source that is itself a link, and links above
+  it, keep working). Where `syncPaths` entries are nested, the walk starts at
+  the deepest source among the entries that map this same hub path to this
+  same local file, in either order of the entries. So a nested source that is
+  a link, or lies below one, works when both entries give the file the same
+  hub path; under a hub path that only the outer entry maps to it (the two
+  destinations differ) the link is refused. Links below the walk's start are
+  refused. `restore` differs: it walks from the source of the entry that
+  claims the path, and so refuses a nested linked source under an outer entry
+  listed first. A peer that adds a new file below a linked directory would otherwise have
+  the pull write it outside the destination. Removals are walked too, as a
+  precaution. The pull
+  stops with `12`, names the link and says to replace it, writes and removes
+  nothing in any destination and moves neither a snapshot nor the base, so the
+  same command can be repeated. Because the cause is persistent, every
+  scheduled `pull` stops at it, and with it the push half of a `sync` (which
+  runs the pull first and fails loudly on any non-network pull error), until
+  the link is replaced; `run <profile> --mode sync` publishes nothing while it
+  is in place. When the link sits at a path the hub created and that already
+  exists on disk, at the path itself or behind a linked directory, the
+  collectability stop (a path no snapshot can hold) fires first; its message
+  then names the linked component and says to replace it, not to move the path
+  aside (the same holds for `--accept-mass-delete`).
 
 ## Deletion guards
 
@@ -190,7 +222,9 @@ on disk but is not a regular file the sync collects`, naming the path, and
   way, rather than previewing a plan the real run refuses. The same applies to a
   file created after the pull collected its files; the message therefore says
   to run the pull again first, and to move the path aside only if it stops
-  again at the same path. When the read-back of a snapshot of any destination
+  again at the same path. Where a symbolic link is the cause, at the path or
+  at a directory on the way to it, the message instead names that link and
+  says to replace it. When the read-back of a snapshot of any destination
   fails instead (the message names the destination and ends `does not list
 <path>`, `no pre-apply snapshot was taken that holds <path>`, or says the
   generation is gone), the pull also exits `12` (see the
@@ -225,6 +259,8 @@ on disk but is not a regular file the sync collects`, naming the path, and
   collected; a symlink, a directory, a case or Unicode-normalization alias or
   a file created after the collection stops it with `12` and writes no
   snapshot, so repeating that stop does not rotate earlier generations away.
+  Where a symbolic link is the cause, its message names the link and says to
+  replace it, not to move the path aside.
   Before the first local file is removed, the snapshot is read back and must
   hold a stored copy of every file about to be removed; when it does not,
   the run exits `12` with no file removed and the base snapshot unmoved (see

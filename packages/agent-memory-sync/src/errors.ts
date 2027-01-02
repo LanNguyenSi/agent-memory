@@ -170,7 +170,9 @@ class ConfigKeyNotSetError extends CliError {
 // away, or without a stored copy of a file about to change). Two callers:
 // `run --accept-mass-delete` on the push side
 // (src/memory-sync/accept-remote-deletions.ts) and every pull
-// (src/memory-sync/pull.ts). Exit code 12, its own code: the run stopped
+// (src/memory-sync/pull.ts). A pull also raises it when its plan would write or
+// remove through a symbolic link inside a destination, so no snapshot is
+// involved there. Exit code 12, its own code: the run stopped
 // before removing or writing anything and before moving the base snapshot, so
 // the same invocation can simply be repeated. Not 1, which the exit-code table
 // reserves for commander-level usage errors, and not 7, which means the
