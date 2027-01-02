@@ -344,7 +344,9 @@ defends against **author mistakes**, not a malicious author. Both
    together. A pattern that runs out of time counts as no match and is named
    once per process on stderr, with its topic or file and without the prompt
    or command text. Once the 1 s is spent, no later pattern of that
-   evaluation is run or matches.
+   evaluation is run or matches, and one line per such evaluation says so.
+   A pattern that fails to run (too large for the engine, for one) counts as
+   no match for that pattern only and is named with the class of the error.
 
 What remains:
 
@@ -352,8 +354,8 @@ What remains:
   Topic Gate and the Tool Gate each have their own budget; `migrate` runs
   one evaluation per memory file).
 - A slow pattern can hide others: after the budget is spent, memories that
-  would have matched later are not injected, and only the patterns that were
-  cut off are named.
+  would have matched later are not injected; stderr says that later patterns
+  were not run, but not which.
 - The time limit does not bound the memory a pattern uses, and it does not
   protect against an author who can also write other files.
 

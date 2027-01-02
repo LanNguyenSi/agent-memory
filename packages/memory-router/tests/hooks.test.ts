@@ -311,7 +311,7 @@ test('user-prompt-submit: an endless topics.yml pattern is cut off and the norma
   assert.match(res.stdout, /Normal topic memory/);
   assert.match(
     res.stderr,
-    /memory-router: topics\.yml: topic 'slow' pattern "\(a\|a\)\*\$" ran past its 100 ms limit/,
+    /memory-router: topics\.yml: topic 'slow' pattern "\(a\|a\)\*\$" ran past its time limit/,
   );
   assert.ok(!res.stderr.includes('aaaa'), res.stderr);
 });
@@ -336,6 +336,6 @@ test('pre-tool-use: an endless command_pattern is cut off and the next memory is
   assert.ok(!res.stdout.includes('Slow pattern memory'), res.stdout);
   assert.equal(
     res.stderr,
-    `memory-router: command_pattern in ${path.join(res.dir, 'a_slow.md')} ran past its 100 ms limit, treated as no match\n`,
+    `memory-router: command_pattern in ${path.join(res.dir, 'a_slow.md')} ran past its time limit, treated as no match\n`,
   );
 });

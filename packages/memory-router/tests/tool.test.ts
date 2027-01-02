@@ -101,14 +101,13 @@ function commandMemory(id: string, pattern: string): Memory {
 function evaluateCommand(
   command: string,
   memories: Memory[],
-): { ids: string[]; stderr: string; elapsedMs: number } {
+): { ids: string[]; stderr: string } {
   const write = process.stderr.write;
   let stderr = '';
   process.stderr.write = ((chunk: string) => {
     stderr += chunk;
     return true;
   }) as typeof process.stderr.write;
-  const start = Date.now();
   try {
     const hits = toolGate.evaluate(
       { tool: { name: 'Bash', args: { command } } },
@@ -117,64 +116,77 @@ function evaluateCommand(
     return {
       ids: hits.map((h: GateHit) => h.memory.id),
       stderr,
-      elapsedMs: Date.now() - start,
     };
   } finally {
     process.stderr.write = write;
   }
 }
 
-test('a command_pattern past its time limit is no match, later ones still run, and it is named once without the command', () => {
+// The budget is charged from `performance.now()`. The tests below replace that
+// clock, so that what a run costs does not depend on the speed of the machine;
+// the timeout of each single pattern stays real.
+const SPENT_LINE =
+  'memory-router: the 1000 ms pattern budget of this evaluation is spent, later patterns of it are not run\n';
+
+function timedOutLine(id: string): string {
+  return `memory-router: command_pattern in /corpus/${id}.md ran past its time limit, treated as no match\n`;
+}
+
+function slowMemories(prefix: string, count: number): Memory[] {
+  return Array.from({ length: count }, (_, n) =>
+    commandMemory(`${prefix}_${n}`, SLOW_PATTERN),
+  );
+}
+
+test('a command_pattern past its time limit is no match, later ones still run, and it is named once without the command', (t: any) => {
+  // A stopped clock: a timed-out run costs exactly its limit.
+  t.mock.method(performance, 'now', () => 0);
   const memories = [
-    ...[1, 2, 3, 4, 5].map((n) => commandMemory(`slow_${n}`, SLOW_PATTERN)),
+    ...slowMemories('slow', 5),
     commandMemory('normal', 'git push'),
   ];
   const first = evaluateCommand(SLOW_COMMAND, memories);
   assert.deepEqual(first.ids, ['normal']);
   assert.equal(
     first.stderr,
-    [1, 2, 3, 4, 5]
-      .map(
-        (n) =>
-          `memory-router: command_pattern in /corpus/slow_${n}.md ran past its 100 ms limit, treated as no match\n`,
-      )
-      .join(''),
+    [0, 1, 2, 3, 4].map((n) => timedOutLine(`slow_${n}`)).join(''),
   );
   const second = evaluateCommand(SLOW_COMMAND, memories);
   assert.deepEqual(second.ids, ['normal']);
   assert.equal(second.stderr, '');
 });
 
-test('one evaluation has a budget for all command_patterns: once spent nothing later matches, the next evaluation starts fresh', () => {
+test('one evaluation has a budget for all command_patterns: once spent nothing later runs, one line says so, the next evaluation starts fresh', (t: any) => {
+  t.mock.method(performance, 'now', () => 0);
   const normal = commandMemory('normal', 'git push');
   const spent = evaluateCommand(SLOW_COMMAND, [
-    ...Array.from({ length: 30 }, (_, n) =>
-      commandMemory(`budget_${n}`, SLOW_PATTERN),
-    ),
+    ...slowMemories('budget', 12),
     normal,
   ]);
   assert.deepEqual(spent.ids, []);
-  // 30 patterns at 100 ms each would take 3 s without the shared budget.
-  assert.ok(spent.elapsedMs < 2500, `took ${spent.elapsedMs}ms`);
-  assert.match(
+  assert.equal(
     spent.stderr,
-    /ran past the 1000 ms budget of this evaluation, treated as no match\n$/,
+    Array.from({ length: 10 }, (_, n) => timedOutLine(`budget_${n}`)).join('') +
+      SPENT_LINE,
   );
   assert.deepEqual(evaluateCommand(SLOW_COMMAND, [normal]).ids, ['normal']);
 });
 
-test('the budget also counts matches that finish within their own limit', () => {
-  // 22 characters cost this pattern some tens of milliseconds, so most runs
-  // finish on their own; 100 of them are still far more than one budget.
-  const command = `${'a'.repeat(22)}! git push`;
-  const result = evaluateCommand(command, [
-    ...Array.from({ length: 100 }, (_, n) =>
-      commandMemory(`finishing_${n}`, SLOW_PATTERN),
-    ),
-    commandMemory('normal', 'git push'),
+test('the budget also counts matches that finish within their own limit', (t: any) => {
+  // Every reading is 300 ms after the one before: each run costs 300 ms.
+  let now = 0;
+  t.mock.method(performance, 'now', () => (now += 300));
+  const result = evaluateCommand(
+    'git push',
+    [1, 2, 3, 4, 5].map((n) => commandMemory(`finishing_${n}`, 'git push')),
+  );
+  assert.deepEqual(result.ids, [
+    'finishing_1',
+    'finishing_2',
+    'finishing_3',
+    'finishing_4',
   ]);
-  assert.ok(!result.ids.includes('normal'), 'budget spent, later patterns skipped');
-  assert.ok(result.elapsedMs < 2500, `took ${result.elapsedMs}ms`);
+  assert.equal(result.stderr, SPENT_LINE);
 });
 
 test('the time limit keeps lookaround, backreference and anchoring semantics of a command_pattern', () => {

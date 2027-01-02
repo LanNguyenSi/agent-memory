@@ -325,7 +325,7 @@ test('migrate: an endless topics.yml pattern is cut off and a later topic is sti
     );
     const { status, stdout, stderr } = run(['migrate', '--dir', dir, '--apply']);
     assert.equal(status, 0, stderr);
-    assert.match(stderr, /topic 'slow' pattern .* ran past its 100 ms limit/);
+    assert.match(stderr, /topic 'slow' pattern .* ran past its time limit/);
     const after = fs.readFileSync(path.join(dir, 'feedback_slow.md'), 'utf8');
     assert.match(after, /^topics:[\s\S]*shipping/m);
     assert.doesNotMatch(after, /- slow|\[ *slow/);
