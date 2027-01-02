@@ -254,3 +254,174 @@ test("restore: a regular file where the restore needs a parent directory stops b
   assert.deepEqual(fs.readdirSync(ctx.snapshotDir).sort(), ctx.generations, "no generation was written or dropped");
   assert.equal(readText(parent), "a file, not a folder\n");
 });
+
+// A write follows a symbolic link. A link at a write target, or at a directory
+// between the target and its configured source, stops both restore forms
+// before the first write; a source that is itself a link is configuration.
+function listTree(dir: string, prefix = ""): string[] {
+  const found: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      found.push(...listTree(path.join(dir, entry.name), relative));
+    } else {
+      found.push(`${relative}=${readText(path.join(dir, entry.name))}`);
+    }
+  }
+  return found.sort();
+}
+
+// A hub holding logs/a.md, logs/sub/deep.md, logs/z.md and MEMORY.md, pushed
+// from a workspace whose two sources may be links into `real/`.
+function setupRestore(name: string, options: { linkedSources?: boolean } = {}) {
+  const root = createSandbox(name);
+  const remoteDir = initBareRemote(root);
+  const workspaceRoot = path.join(root, "workspace");
+  const configPath = path.join(root, "config.json");
+  const stateDir = path.join(root, "state");
+  const logsDir = path.join(workspaceRoot, "logs");
+  const memoryFile = path.join(workspaceRoot, "MEMORY.md");
+  fs.mkdirSync(workspaceRoot, { recursive: true });
+  if (options.linkedSources) {
+    fs.mkdirSync(path.join(root, "real", "logs"), { recursive: true });
+    writeText(path.join(root, "real", "MEMORY.md"), "");
+    fs.symlinkSync(path.join(root, "real", "logs"), logsDir);
+    fs.symlinkSync(path.join(root, "real", "MEMORY.md"), memoryFile);
+  }
+  writeText(path.join(logsDir, "a.md"), "hub a\n");
+  writeText(path.join(logsDir, "sub", "deep.md"), "hub deep\n");
+  writeText(path.join(logsDir, "z.md"), "hub z\n");
+  writeText(memoryFile, "hub memory\n");
+  writeProjectConfig(configPath, {
+    rootDir: workspaceRoot,
+    remoteUrl: remoteDir,
+    branch: "main",
+    repositorySubdir: "shared",
+    stateDir,
+    syncPaths: [
+      { source: "logs", destination: "logs", kind: "directory" },
+      { source: "MEMORY.md", destination: "MEMORY.md", kind: "file" }
+    ]
+  });
+  runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
+  const sha = git(["rev-parse", "HEAD"], cloneRemote(remoteDir, root, "inspect")).trim();
+  const common = ["--config", configPath, "--output", "json"];
+  return {
+    root,
+    logsDir,
+    memoryFile,
+    stateDir,
+    forms: {
+      file: [["restore", sha, ...common]],
+      destination: [
+        ["restore", "default", "logs", "--from-commit", sha, ...common],
+        ["restore", "default", "MEMORY.md", "--from-commit", sha, ...common]
+      ]
+    }
+  };
+}
+
+// `link` is the path below logs/ that becomes a link, `target` what it points
+// at below outside/. `dangling` is the text the destination form already had
+// for a dangling link, which its writability check still reports first.
+const linkCases: Array<{ label: string; link: string; target: string; files: string[]; dangling?: boolean }> = [
+  { label: "a link to an existing file", link: "z.md", target: "z.md", files: ["z.md"] },
+  { label: "a linked directory with an existing file", link: "sub", target: "dir", files: ["dir/deep.md"] },
+  { label: "a linked directory with a file not there yet", link: "sub", target: "dir", files: ["dir/other.md"] },
+  { label: "a dangling link", link: "z.md", target: "nowhere.md", files: [], dangling: true }
+];
+
+for (const linkCase of linkCases) {
+  for (const form of ["file", "destination"] as const) {
+    test(`restore (${form} form) does not write through ${linkCase.label}`, (t: { skip: (reason: string) => void }) => {
+      const ctx = setupRestore("restore-linked-target");
+      const outside = path.join(ctx.root, "outside");
+      fs.mkdirSync(path.join(outside, "dir"), { recursive: true });
+      for (const file of linkCase.files) {
+        writeText(path.join(outside, file), "outside\n");
+      }
+      // Sorts before the linked path, so a restore that stops late has
+      // already overwritten it.
+      writeText(path.join(ctx.logsDir, "a.md"), "local edit\n");
+      writeText(path.join(ctx.logsDir, "extra.md"), "local only\n");
+      const link = path.join(ctx.logsDir, linkCase.link);
+      fs.rmSync(link, { recursive: true });
+      try {
+        fs.symlinkSync(path.join(outside, linkCase.target), link);
+      } catch {
+        t.skip("symlinks are not available on this platform");
+        return;
+      }
+      const outsideBefore = listTree(outside);
+
+      const args = ctx.forms[form][0] as string[];
+      for (const extra of [["--dry-run"], ["--yes"]]) {
+        const result = runCli([...args, ...extra], { expectFailure: true });
+        assert.equal(result.status, 12, `${extra[0]}: ${result.stderr}`);
+        if (linkCase.dangling && form === "destination") {
+          assert.ok(result.stderr.includes(`${link} is a symlink whose target does not exist`), result.stderr);
+        } else {
+          assert.ok(result.stderr.includes(`restore stopped: ${link} is a symbolic link`), result.stderr);
+          assert.match(result.stderr, /Replace the link/);
+        }
+      }
+
+      assert.deepEqual(listTree(outside), outsideBefore);
+      assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+      assert.equal(readText(path.join(ctx.logsDir, "a.md")), "local edit\n");
+      assert.equal(readText(path.join(ctx.logsDir, "extra.md")), "local only\n");
+      assert.equal(fs.existsSync(path.join(ctx.stateDir, "snapshots")), false);
+    });
+  }
+}
+
+for (const form of ["file", "destination"] as const) {
+  test(`restore (${form} form) writes into configured sources that are links`, (t: {
+    skip: (reason: string) => void;
+  }) => {
+    let ctx: ReturnType<typeof setupRestore>;
+    try {
+      ctx = setupRestore("restore-linked-source", { linkedSources: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") {
+        throw error;
+      }
+      t.skip("symlinks are not available on this platform");
+      return;
+    }
+    writeText(path.join(ctx.logsDir, "sub", "deep.md"), "local edit\n");
+    writeText(ctx.memoryFile, "local edit\n");
+
+    for (const args of ctx.forms[form]) {
+      const result = runCli([...args, "--yes"]);
+      assert.equal(result.status, 0, result.stderr);
+    }
+
+    assert.equal(readText(path.join(ctx.root, "real", "logs", "sub", "deep.md")), "hub deep\n");
+    assert.equal(readText(path.join(ctx.root, "real", "MEMORY.md")), "hub memory\n");
+    assert.equal(fs.lstatSync(ctx.logsDir).isSymbolicLink(), true);
+    assert.equal(fs.lstatSync(ctx.memoryFile).isSymbolicLink(), true);
+  });
+}
+
+// A component the link check cannot look at is not taken for a plain one.
+test("restore (file form) writes nothing when a directory on the way to a target cannot be searched", (t: {
+  skip: (reason: string) => void;
+}) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("a directory without permissions does not stop root");
+    return;
+  }
+  const ctx = setupRestore("restore-unsearchable");
+  writeText(path.join(ctx.logsDir, "a.md"), "local edit\n");
+  const sub = path.join(ctx.logsDir, "sub");
+  fs.chmodSync(sub, 0o000);
+  try {
+    const result = runCli([...(ctx.forms.file[0] as string[]), "--yes"], { expectFailure: true });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /EACCES/);
+  } finally {
+    fs.chmodSync(sub, 0o755);
+  }
+  assert.equal(readText(path.join(ctx.logsDir, "a.md")), "local edit\n");
+});

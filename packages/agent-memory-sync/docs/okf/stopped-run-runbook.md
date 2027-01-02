@@ -82,7 +82,7 @@ sources:
      (`packages/agent-memory-sync/src/memory-sync/pull.ts:436-441#"removing generations, or the machine"`).
    - If a destination restore stops, fix the permission or the entry at the
      named path, or the alias it names, then run the restore again
-     (`packages/agent-memory-sync/src/commands/restore.ts:494-497#"then run the restore again"`).
+     (`packages/agent-memory-sync/src/commands/restore.ts:503-506#"then run the restore again"`).
 6. **Exit 13, stopped part way.** Some files were already written or
    removed; the message lists them and the snapshot generations that hold
    their previous content
@@ -113,4 +113,4 @@ sources:
 - After `restore --from-commit`, the base snapshot for the destination
   matches the current hub tree, so the next push publishes the recovered
   files
-  (`packages/agent-memory-sync/src/commands/restore.ts:82-85#"the next push publishes the recovered files as additions"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:78-81#"the next push publishes the recovered files as additions"`).

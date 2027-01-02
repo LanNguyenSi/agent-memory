@@ -154,7 +154,7 @@ Who takes the lock, and when:
   disk without failing the shutdown
   (`packages/agent-memory-sync/src/commands/watch.ts:356-357#"watch shutdown flush deferred"`).
 - `restore` takes it for its whole run
-  (`packages/agent-memory-sync/src/commands/restore.ts:165-166#"staleMs: runConfig.lockStaleMs"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:161-162#"staleMs: runConfig.lockStaleMs"`).
 - The `config` subcommands do not take it.
 
 The lock is what keeps one job from removing another job's working copy

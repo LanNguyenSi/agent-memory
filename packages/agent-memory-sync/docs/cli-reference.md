@@ -148,6 +148,14 @@ does not. Files are written byte-identical to their contents at `<sha>`.
 configured branch; a short sha that is not reachable fails loudly with an
 explicit "use the full 40-character sha" message.
 
+No form of `restore` writes through a symbolic link inside a destination.
+When a write target, or a directory between it and its configured source, is
+a link, both `restore <sha>` and `restore <profile> <destination>` stop with
+exit `12` before anything is written (a `--dry-run` too) and name the path:
+replace the link and run the command again. A configured source that is
+itself a link is followed. See
+[sync-behavior.md](sync-behavior.md).
+
 ```bash
 agent-memory-sync restore 7c4d2e1 --path MEMORY.md      # roll back one file
 agent-memory-sync restore 7c4d2e1 --yes                 # restore the entire snapshot

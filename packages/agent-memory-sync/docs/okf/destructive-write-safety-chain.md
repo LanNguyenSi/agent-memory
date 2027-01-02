@@ -223,24 +223,24 @@ A tick that finds the state directory locked is deferred instead (see
 straight over the local copy. It takes no pre-apply snapshot, so content
 that existed only in the overwritten local file is not kept anywhere
 under `stateDir`
-(`packages/agent-memory-sync/src/commands/restore.ts:268#"writeFileSync(absoluteLocalPath, content"`).
+(`packages/agent-memory-sync/src/commands/restore.ts:277#"writeFileSync(absoluteLocalPath, content"`).
 Without `--path` it needs `--yes` or `--dry-run`
-(`packages/agent-memory-sync/src/commands/restore.ts:135-137#"full-snapshot restore requires --yes"`).
+(`packages/agent-memory-sync/src/commands/restore.ts:131-133#"full-snapshot restore requires --yes"`).
 
 `restore <profile> <destination> --from-commit|--from-snapshot` replaces a
 whole destination, removals included. It refuses with exit 12, before any
 snapshot or write, when a target path cannot be written or removed
-(`packages/agent-memory-sync/src/commands/restore.ts:491-492#"throw new RestoreDestinationNotWritableError("`)
+(`packages/agent-memory-sync/src/commands/restore.ts:500-501#"throw new RestoreDestinationNotWritableError("`)
 or when a path it writes and a path it removes are the same file on the
 filesystem
-(`packages/agent-memory-sync/src/commands/restore.ts:511-512#"throw new RestoreDestinationNotWritableError("`).
+(`packages/agent-memory-sync/src/commands/restore.ts:520-521#"throw new RestoreDestinationNotWritableError("`).
 It then snapshots the destination's current files and writes; unlike pull,
 it does not read that snapshot back before writing
-(`packages/agent-memory-sync/src/commands/restore.ts:533-540#"generations: runConfig.snapshotGenerations"`).
+(`packages/agent-memory-sync/src/commands/restore.ts:546-553#"generations: runConfig.snapshotGenerations"`).
 Its removals are not counted against the mass-delete thresholds: every
 file in the destination that the source does not hold is removed
-(`packages/agent-memory-sync/src/commands/restore.ts:450-451#"!sourcePaths.has(file.remoteRelativePath)"`,
-`packages/agent-memory-sync/src/commands/restore.ts:558-559#"rmSync(file.absolutePath, { force: true });"`).
+(`packages/agent-memory-sync/src/commands/restore.ts:459-460#"!sourcePaths.has(file.remoteRelativePath)"`,
+`packages/agent-memory-sync/src/commands/restore.ts:571-572#"rmSync(file.absolutePath, { force: true });"`).
 
 ## What breaks it
 

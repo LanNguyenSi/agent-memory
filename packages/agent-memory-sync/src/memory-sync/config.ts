@@ -317,6 +317,17 @@ function mapRemotePathToLocalAbsolute(
   remoteRelativePath: string,
   resolvedEntries?: ResolvedSyncPathEntry[]
 ): string | null {
+  return mapRemotePathToLocalTarget(config, remoteRelativePath, resolvedEntries)?.absolutePath ?? null;
+}
+
+// The same mapping with the source of the syncPaths entry that claimed the
+// path beside it, for a caller that has to tell the path components the
+// operator configured from the ones below them.
+function mapRemotePathToLocalTarget(
+  config: RunConfig,
+  remoteRelativePath: string,
+  resolvedEntries?: ResolvedSyncPathEntry[]
+): { absolutePath: string; sourceRoot: string } | null {
   let normalizedRemotePath: string;
   try {
     normalizedRemotePath = normalizeRemoteRelativePath(remoteRelativePath);
@@ -340,7 +351,7 @@ function mapRemotePathToLocalAbsolute(
 
   for (const entry of entries) {
     if (entry.kind === "file" && normalizedRemotePath === entry.destination) {
-      return entry.absoluteSource;
+      return { absolutePath: entry.absoluteSource, sourceRoot: entry.absoluteSource };
     }
 
     if (
@@ -352,7 +363,7 @@ function mapRemotePathToLocalAbsolute(
       if (resolved !== entry.absoluteSource && !resolved.startsWith(`${entry.absoluteSource}${path.sep}`)) {
         return null;
       }
-      return resolved;
+      return { absolutePath: resolved, sourceRoot: entry.absoluteSource };
     }
   }
 
@@ -469,6 +480,7 @@ module.exports = {
   filterOwnerScopedBaseMap,
   filterUnmappedBaseMap,
   mapRemotePathToLocalAbsolute,
+  mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,
   ownerMismatchNote,
   resolveSyncPathEntries,
