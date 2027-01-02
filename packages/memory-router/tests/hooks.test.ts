@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 
 const fixturesDir = path.join(__dirname, 'fixtures', 'memories');
@@ -262,4 +264,78 @@ test('pre-tool-use: a pre-resolver failure names the error class, never the tool
     `the stdin payload leaked into stderr: ${JSON.stringify(stderr)}`,
   );
   assert.equal(code, 1);
+});
+
+// A pattern of the corpus that backtracks without end (it passes the
+// nested-quantifier screen) must not stall a hook. The spawn timeout bounds
+// the test should the limit be missing.
+const ENDLESS_TEXT = `${'a'.repeat(60)}! shipit`;
+
+function runHookOnEndlessCorpus(
+  script: string,
+  files: Record<string, string>,
+  input: unknown,
+) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-router-slow-'));
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    const res = spawnSync('node', [path.join(distDir, script)], {
+      input: JSON.stringify(input),
+      env: { ...process.env, MEMORY_ROUTER_DIR: dir },
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    return { ...res, dir };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function endlessMemory(name: string, extra: string): string {
+  return `---\nname: ${name}\ndescription: ${name}\ntype: feedback\n${extra}\n---\nbody of ${name}\n`;
+}
+
+test('user-prompt-submit: an endless topics.yml pattern is cut off and the normal topic is still injected', () => {
+  const res = runHookOnEndlessCorpus(
+    'user-prompt-submit.js',
+    {
+      'topics.yml':
+        "- name: slow\n  patterns:\n    - '(a|a)*$'\n- name: shipping\n  patterns:\n    - 'shipit'\n",
+      'normal.md': endlessMemory('Normal topic memory', 'topics: [shipping]'),
+    },
+    { prompt: ENDLESS_TEXT },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /Normal topic memory/);
+  assert.match(
+    res.stderr,
+    /memory-router: topics\.yml: topic 'slow' pattern "\(a\|a\)\*\$" ran past its 100 ms limit/,
+  );
+  assert.ok(!res.stderr.includes('aaaa'), res.stderr);
+});
+
+test('pre-tool-use: an endless command_pattern is cut off and the next memory is still injected', () => {
+  const res = runHookOnEndlessCorpus(
+    'pre-tool-use.js',
+    {
+      'a_slow.md': endlessMemory(
+        'Slow pattern memory',
+        "triggers:\n  command_pattern: '(a|a)*$'",
+      ),
+      'b_normal.md': endlessMemory(
+        'Normal command memory',
+        'triggers:\n  command_pattern: shipit',
+      ),
+    },
+    { tool_name: 'Bash', tool_input: { command: ENDLESS_TEXT } },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /Normal command memory/);
+  assert.ok(!res.stdout.includes('Slow pattern memory'), res.stdout);
+  assert.equal(
+    res.stderr,
+    `memory-router: command_pattern in ${path.join(res.dir, 'a_slow.md')} ran past its 100 ms limit, treated as no match\n`,
+  );
 });

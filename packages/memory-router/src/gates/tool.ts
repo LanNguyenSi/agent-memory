@@ -1,3 +1,5 @@
+const { createPatternMatcher } = require('../bounded-match');
+
 const MAX_PATTERN_LEN = 200;
 // Detects the most common catastrophic-backtracking shapes: nested
 // quantifiers like (a+)+, (a*)+, (a|b)+ followed by another quantifier.
@@ -25,6 +27,7 @@ const toolGate: Gate = {
 
     const cmd = commandString(ctx);
     const hits: GateHit[] = [];
+    const matches = createPatternMatcher();
 
     for (const memory of memories) {
       const t = memory.frontmatter.triggers;
@@ -58,7 +61,7 @@ const toolGate: Gate = {
         } catch {
           continue;
         }
-        if (re.test(cmd)) {
+        if (matches(re, cmd, `command_pattern in ${memory.path}`)) {
           hits.push({
             memory,
             gate: 'tool',

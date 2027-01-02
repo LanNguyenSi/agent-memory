@@ -321,3 +321,26 @@ test('topic named "c++" with no patterns matches its own name via keyword fallba
     matchedTopicsForVocabulary('rewrite it in c++', vocab).includes('c++'),
   );
 });
+
+// --- Time limit on topics.yml patterns ---------------------------------
+
+// Passes the nested-quantifier screen, backtracks exponentially on the text.
+// 28 characters keep an unlimited match in the range of seconds, so a missing
+// limit fails this test instead of hanging it.
+test('topics.yml patterns share a time budget per match run: a spent budget skips later topics, also their name fallback', () => {
+  const dir = makeTmpDir();
+  const slow = Array.from({ length: 30 }, () => "    - '(a|a)*$'").join('\n');
+  writeVocab(dir, `- name: slow\n  patterns:\n${slow}\n- name: later\n`);
+  const vocab = loadVocabularyOrThrow(dir);
+  const start = Date.now();
+  assert.deepEqual(
+    matchedTopicsForVocabulary(`${'a'.repeat(28)}! later`, vocab),
+    [],
+  );
+  assert.ok(Date.now() - start < 2500);
+  // A fresh budget runs the patterns again (this one matches the empty end).
+  assert.deepEqual(matchedTopicsForVocabulary('later', vocab), [
+    'slow',
+    'later',
+  ]);
+});

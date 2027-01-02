@@ -309,3 +309,27 @@ test('--help lists the migrate verb', () => {
   assert.equal(status, 0);
   assert.match(stdout, /migrate \[--dir <path>\]/);
 });
+
+test('migrate: an endless topics.yml pattern is cut off and a later topic is still assigned', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-router-migrate-slow-'));
+  try {
+    // Passes the nested-quantifier screen, backtracks without end on the name
+    // plus description; run()'s spawn timeout bounds a missing limit.
+    fs.writeFileSync(
+      path.join(dir, 'topics.yml'),
+      "- name: slow\n  patterns:\n    - '(a|a)*$'\n- name: shipping\n  patterns:\n    - 'shipit'\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, 'feedback_slow.md'),
+      `---\nname: x\ndescription: "${'a'.repeat(60)}! shipit"\ntype: feedback\n---\nbody\n`,
+    );
+    const { status, stdout, stderr } = run(['migrate', '--dir', dir, '--apply']);
+    assert.equal(status, 0, stderr);
+    assert.match(stderr, /topic 'slow' pattern .* ran past its 100 ms limit/);
+    const after = fs.readFileSync(path.join(dir, 'feedback_slow.md'), 'utf8');
+    assert.match(after, /^topics:[\s\S]*shipping/m);
+    assert.doesNotMatch(after, /- slow|\[ *slow/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
