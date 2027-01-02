@@ -371,10 +371,10 @@ function mapRemotePathToLocalTarget(
 }
 
 // The first path component below `sourceRoot` that is a symbolic link, walked
-// for every write target and returned with the target it leads to, or null.
-// A write follows a symbolic link, so writing `absolutePath` when a directory
-// on the way to it is a link sends the bytes to wherever the link points,
-// outside the configured destination.
+// for every target and returned with the target it leads to, or null. A write
+// follows a symbolic link, so writing `absolutePath` when a directory on the
+// way to it is a link sends the bytes to wherever the link points, outside the
+// configured destination.
 //
 // The walk starts at `sourceRoot` (the configured source of the syncPaths
 // entry that claimed the target) and only looks at the components BELOW it:
@@ -383,13 +383,21 @@ function mapRemotePathToLocalTarget(
 // the workspace, and on macOS a temporary directory below a /var link). A
 // component is walked one at a time with `lstatSync`, so the walk stops at the
 // first component that does not exist (nothing below it is there to follow)
-// and never follows a link itself.
+// and never looks behind a link it reports.
+//
+// `exemptSources` are configured sources that may be links also where they lie
+// below `sourceRoot` (one syncPaths entry nested in another, whichever comes
+// first): the walk passes them and goes on to look at what lies below. Only
+// pull gives it; restore refuses that layout.
 //
 // This is the check behind both restore's refusal to write through a link and
 // pull's refusal to apply a plan that would write or delete through one; the
 // callers raise their own command-specific message. It sees the links that are
 // present when it runs, not one swapped in afterwards, and not hard links.
-function findLinkedWriteTarget(targets: Array<{ absolutePath: string; sourceRoot: string }>): {
+function findLinkedWriteTarget(
+  targets: Array<{ absolutePath: string; sourceRoot: string }>,
+  exemptSources: ReadonlySet<string> = new Set()
+): {
   linkPath: string;
   targetPath: string;
 } | null {
@@ -407,7 +415,7 @@ function findLinkedWriteTarget(targets: Array<{ absolutePath: string; sourceRoot
         }
         throw error;
       }
-      if (isLink) {
+      if (isLink && !exemptSources.has(current)) {
         return { linkPath: current, targetPath: absolutePath };
       }
     }
@@ -416,17 +424,26 @@ function findLinkedWriteTarget(targets: Array<{ absolutePath: string; sourceRoot
   return null;
 }
 
-// Whether something is at `absolutePath` and is itself a symbolic link. Used
-// by the callers that build a remediation message to say, for a path that
-// stopped a run, that the entry there is a link to replace rather than a
-// plain file whose permissions to fix. Never throws: an unreadable or absent
-// path is simply not reported as a link.
-function isSymbolicLinkPath(absolutePath: string): boolean {
+// The linked component, if a link is why a run stopped at `target`, for the
+// callers that build a remediation message: such a path is not one to move
+// aside or to fix the permissions of, since either would act outside the
+// destination. Never throws: a component that cannot be looked at is not
+// reported as a link.
+function findLinkCause(
+  target: { absolutePath: string; sourceRoot: string },
+  exemptSources?: ReadonlySet<string>
+): string | null {
   try {
-    return lstatSync(absolutePath).isSymbolicLink();
+    return findLinkedWriteTarget([target], exemptSources)?.linkPath ?? null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+// The configured sources of all syncPaths entries, spelled as the walk above
+// spells the components it compares them with.
+function configuredSourcePaths(resolvedEntries: ResolvedSyncPathEntry[]): Set<string> {
+  return new Set(resolvedEntries.map((entry) => path.resolve(entry.absoluteSource)));
 }
 
 function toRepositoryRelativePath(config: RunConfig, remoteRelativePath: string): string {
@@ -539,7 +556,8 @@ module.exports = {
   filterOwnerScopedBaseMap,
   filterUnmappedBaseMap,
   findLinkedWriteTarget,
-  isSymbolicLinkPath,
+  findLinkCause,
+  configuredSourcePaths,
   mapRemotePathToLocalAbsolute,
   mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,

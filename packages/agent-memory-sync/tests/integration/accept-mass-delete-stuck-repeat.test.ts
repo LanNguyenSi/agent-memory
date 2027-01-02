@@ -100,11 +100,9 @@ test("accept-mass-delete: a lost path the sync does not collect stops N+1 runs b
       result.stderr,
       /No local file was removed, no snapshot was written and the base snapshot was not moved/
     );
-    assert.match(
-      result.stderr,
-      /run the push again first\. Only if it stops again at the same path, move notes\/T0\.md aside/
-    );
-    assert.match(result.stderr, /That path is a symbolic link, so replace it with a regular file or directory\./);
+    assert.ok(result.stderr.includes(`${stuck} is a symbolic link, so replace it with a`), result.stderr);
+    assert.match(result.stderr, /replace the link, then run the push again/);
+    assert.doesNotMatch(result.stderr, /aside/);
   }
 
   assert.deepEqual(
@@ -156,4 +154,39 @@ test("accept-mass-delete: a dangling symlink at a lost path also stops before an
 
   assert.deepEqual(fs.readdirSync(snapshotDir), [seededId], "no snapshot was written");
   assert.equal(fs.lstatSync(stuck).isSymbolicLink(), true, "the symlink is still there");
+});
+
+test("accept-mass-delete: a linked directory behind a lost path is named, not the path to move aside", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const root = createSandbox("accept-stuck-linked-dir");
+  const remoteDir = initBareRemote(root);
+  const s = createSpoke(root, remoteDir, "spoke-s");
+  const peer = createSpoke(root, remoteDir, "spoke-peer");
+  for (let index = 0; index < 10; index += 1) {
+    writeText(path.join(s.workspace, "notes", "sub", `T${index}.md`), `t${index}\n`);
+  }
+  run(s, []);
+  runCli(["run", peer.name, "--config", peer.configPath, "--mode", "pull", "--output", "json"]);
+  for (let index = 0; index < 5; index += 1) {
+    fs.rmSync(path.join(peer.workspace, "notes", "sub", `T${index}.md`));
+  }
+  run(peer, ["--allow-mass-delete"]);
+  const link = path.join(s.workspace, "notes", "sub");
+  const outside = path.join(root, "outside-sub");
+  fs.renameSync(link, outside);
+  try {
+    fs.symlinkSync(outside, link);
+  } catch {
+    t.skip("symlinks are not available on this platform");
+    return;
+  }
+
+  const result = run(s, ["--accept-mass-delete"], true);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, /notes\/sub\/T0\.md exists on disk but is not a regular file the sync collects/);
+  assert.ok(result.stderr.includes(`${link} is a symbolic link, so replace it with a`), result.stderr);
+  assert.doesNotMatch(result.stderr, /aside/);
+  assert.equal(fs.readdirSync(outside).length, 10, "nothing was removed through the link");
 });

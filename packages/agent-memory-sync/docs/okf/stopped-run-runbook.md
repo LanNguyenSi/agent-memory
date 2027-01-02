@@ -76,29 +76,29 @@ sources:
    removed and the base snapshot did not move. Run the same command again.
    - If a pull or `--accept-mass-delete` stops again at the same path, that
      path is not a regular file the sync collects; move it aside and run
-     again. If it stops on a snapshot that is not intact, check the
+     again, unless the message names a symbolic link (then replace the link
+     and move nothing aside). If it stops on a snapshot that is not intact, check the
      snapshot store at `stateDir/snapshots/<destination>/` for free space,
      permissions, another process removing generations, or the clock
-     (`packages/agent-memory-sync/src/memory-sync/pull.ts:471-476#"removing generations, or the machine"`).
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:485-490#"removing generations, or the machine"`).
    - If a pull stops on a path that lies below a symbolic-link directory
-     inside a destination, that directory points outside the destination;
-     replace the link with a regular file or directory and run again. The
-     stop repeats, and a `sync` (which runs the pull first) publishes
-     nothing, until it is replaced
-     (`packages/agent-memory-sync/src/memory-sync/pull.ts:431-434#"then run the pull again"`).
+     inside a destination, replace the link with a regular file or directory
+     and run again. The stop repeats, and a `sync` (which runs the pull
+     first) publishes nothing, until it is replaced
+     (`packages/agent-memory-sync/src/memory-sync/pull.ts:445-448#"then run the pull again"`).
    - If a destination restore stops, fix the permission or the entry at the
-     named path, replace it if it is a symbolic link, or fix the alias it
-     names, then run the restore again
-     (`packages/agent-memory-sync/src/commands/restore.ts:517-520#"then run the restore again"`).
+     named path (or, if the message names a symbolic link, replace that
+     link), or fix the alias it names, then run the restore again
+     (`packages/agent-memory-sync/src/commands/restore.ts:519-522#"then run the restore again"`).
 6. **Exit 13, stopped part way.** Some files were already written or
    removed; the message lists them and the snapshot generations that hold
    their previous content
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:828#"--from-snapshot <id>)"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:842#"--from-snapshot <id>)"`).
    The base snapshot did not move, so running the command again applies the
    rest, but every rerun that writes a snapshot rotates older generations
    away. Copy the named generation directory aside, or pause the scheduled
    sync, before retrying
-   (`packages/agent-memory-sync/src/errors.ts:193-195#"copy the generation named above aside"`).
+   (`packages/agent-memory-sync/src/errors.ts:195-197#"copy the generation named above aside"`).
    Fix the cause named in the message, then run the command again. To go
    back to the previous content instead, preview and run
    `agent-memory-sync restore <profile> <destination> --from-snapshot <id> --dry-run`,

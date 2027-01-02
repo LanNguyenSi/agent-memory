@@ -229,6 +229,8 @@ for (const missing of [0, 1, 4]) {
           `--accept-mass-delete stopped: notes/T${missing}\\.md exists on disk but is not a regular file the sync collects`
         ).test(error.message) &&
         /No local file was removed, no snapshot was written and the base snapshot was not moved/.test(error.message) &&
+        !/symbolic link, so/.test(error.message) &&
+        /run the push again first\. Only if it stops again at the same path, move /.test(error.message) &&
         error.exitCode === 12
     );
 
@@ -252,9 +254,8 @@ test("an adoption stops on a lost path that is a symlink the sync does not colle
     () => ctx.run(accept),
     (error: Error & { exitCode?: number }) =>
       /notes\/T1\.md exists on disk but is not a regular file the sync collects/.test(error.message) &&
-      /run the push again first\. Only if it stops again at the same path, move notes\/T1\.md aside and run the push again/.test(
-        error.message
-      ) &&
+      / is a symbolic link, so replace it with a regular file or directory\./.test(error.message) &&
+      !/aside/.test(error.message) &&
       error.exitCode === 12
   );
 

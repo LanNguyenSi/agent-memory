@@ -56,7 +56,8 @@ writes, removes or snapshots anything, and for a `--dry-run` too, it walks
 every path its plan touches from the configured source down and refuses with
 exit `12` when a directory below that source is a link, naming the link:
 replace it with a regular file or directory and run the command again. A
-configured source that is itself a link is followed. The stop is persistent,
+configured source that is itself a link is followed, also where it is nested
+in another entry's source. The stop is persistent,
 so each scheduled pull stops at it, and with it the push half of a `sync`,
 until the link is replaced. See [sync-behavior.md](sync-behavior.md).
 

@@ -278,8 +278,9 @@ test("pull: a symlink at a hub-created path stops with exit 12 and leaves the li
 
   assert.equal(result.status, 12, result.stderr);
   assert.match(result.stderr, /pull stopped: notes\/n7\.md exists on disk but is not a regular file the sync collects/);
-  assert.match(result.stderr, /That path is a symbolic link, so replace it with a regular file or directory\./);
-  assert.match(result.stderr, /move notes\/n7\.md aside and run the pull again/);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(linkPath)} is a symbolic link, so replace it with a`));
+  assert.match(result.stderr, /replace the link, then run the pull again$/m);
+  assert.doesNotMatch(result.stderr, /aside/);
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true, "the symlink is still a symlink");
   assert.equal(readText(targetPath), "precious\n", "the symlink target is unchanged");
   assert.equal(readText(path.join(ctx.workspace, "notes", "n1.md")), "notes 1\n", "no other path was applied");
@@ -430,10 +431,11 @@ test("pull: a file in a new directory below a linked directory is stopped too", 
   skip: (reason: string) => void;
 }) => {
   const ctx = setup("pull-fc-linked-newdir", ["notes"]);
-  peerCommitsBelowLink(ctx, "notes/sub/deeper/new.md", "peer-linked-deep");
+  peerCommitsBelowLink(ctx, "notes/a/sub/deeper/new.md", "peer-linked-deep");
   const outside = path.join(ctx.root, "outside-sub");
   fs.mkdirSync(outside, { recursive: true });
-  const link = path.join(ctx.workspace, "notes", "sub");
+  fs.mkdirSync(path.join(ctx.workspace, "notes", "a"));
+  const link = path.join(ctx.workspace, "notes", "a", "sub");
   if (!symlinkOrSkip(t, outside, link)) {
     return;
   }
@@ -563,3 +565,107 @@ test("pull applies into a configured source that is itself a link, and keeps the
   );
   assert.equal(fs.lstatSync(path.join(workspace, "logs")).isSymbolicLink(), true, "the source link is intact");
 });
+
+test("pull: a linked directory behind an uncollected path is named, with no advice to move the path aside", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const ctx = setup("pull-fc-linked-cause", ["notes"]);
+  peerCommitsBelowLink(ctx, "notes/sub/new.md", "peer-cause");
+  const outside = path.join(ctx.root, "outside-sub");
+  writeText(path.join(outside, "new.md"), "outside\n");
+  const link = path.join(ctx.workspace, "notes", "sub");
+  if (!symlinkOrSkip(t, outside, link)) {
+    return;
+  }
+
+  const result = ctx.pull([]);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, /pull stopped: notes\/sub\/new\.md exists on disk but is not a regular file/);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(link)} is a symbolic link, so replace it with a`));
+  assert.doesNotMatch(result.stderr, /aside/);
+  assert.equal(readText(path.join(outside, "new.md")), "outside\n");
+});
+
+// One entry nested in another, the outer one listed first: it claims the hub
+// paths of the inner one, whose configured source is a link of the operator's
+// own and must not be refused. A link below that source still is.
+const nestedSources: Array<{
+  label: string;
+  inner: { source: string; kind: "file" | "directory" };
+  hubPath: string;
+  written: string;
+}> = [
+  {
+    label: "a linked directory source",
+    inner: { source: "notes/sub", kind: "directory" },
+    hubPath: "notes/sub/a.md",
+    written: "a.md"
+  },
+  {
+    label: "a linked file source",
+    inner: { source: "notes/MEMORY.md", kind: "file" },
+    hubPath: "notes/MEMORY.md",
+    written: "MEMORY.md"
+  }
+];
+
+for (const nested of nestedSources) {
+  for (const mode of ["pull", "sync"]) {
+    test(`${mode} applies into ${nested.label} nested in an earlier entry`, (t: { skip: (reason: string) => void }) => {
+      const root = createSandbox("pull-fc-nested-source");
+      const remoteDir = initBareRemote(root);
+      const workspace = path.join(root, "workspace");
+      const real = path.join(root, "real");
+      const configPath = path.join(root, "config.json");
+      writeText(path.join(workspace, "notes", "n0.md"), "notes 0\n");
+      writeText(path.join(real, nested.written), "first\n");
+      const source = path.join(workspace, nested.inner.source);
+      const target = nested.inner.kind === "file" ? path.join(real, nested.written) : real;
+      if (!symlinkOrSkip(t, target, source)) {
+        return;
+      }
+      writeProjectConfig(configPath, {
+        profile: "default",
+        rootDir: workspace,
+        remoteUrl: remoteDir,
+        branch: "main",
+        repositorySubdir: "shared",
+        stateDir: path.join(root, "state"),
+        syncPaths: [
+          { source: "notes", destination: "notes", kind: "directory" },
+          { source: nested.inner.source, destination: nested.inner.source, kind: nested.inner.kind }
+        ]
+      });
+      runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
+      const peerAdds = (hubPath: string, peerName: string) => {
+        const peer = cloneRemote(remoteDir, root, peerName);
+        writeText(path.join(peer, "shared", hubPath), "from the hub\n");
+        git(["add", "-A"], peer);
+        git(["commit", "-m", `peer writes ${hubPath}`], peer);
+        git(["push", "origin", "HEAD:main"], peer);
+      };
+      const run = () =>
+        runCli(["run", "default", "--config", configPath, "--mode", mode, "--output", "json"], { expectFailure: true });
+
+      peerAdds(nested.hubPath, "peer-nested");
+      const applied = run();
+
+      assert.equal(applied.status, 0, applied.stderr);
+      assert.equal(readText(path.join(real, nested.written)), "from the hub\n");
+      assert.equal(fs.lstatSync(source).isSymbolicLink(), true, "the source link is intact");
+
+      if (nested.inner.kind === "directory") {
+        const outside = path.join(root, "outside");
+        fs.mkdirSync(outside);
+        fs.symlinkSync(outside, path.join(real, "deeper"));
+        peerAdds("notes/sub/deeper/new.md", "peer-nested-deeper");
+        const refused = run();
+
+        assert.equal(refused.status, 12, refused.stderr);
+        assert.match(refused.stderr, new RegExp(`${escapeRegExp(path.join(source, "deeper"))} is a symbolic link`));
+        assert.deepEqual(outsideEntries(outside), []);
+      }
+    });
+  }
+}

@@ -79,16 +79,16 @@ flowchart TD
 
 1. **Reachability precheck.** An unreachable hub returns status `skipped`
    with nothing touched
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:79-95#"skipped pull, local files unchanged"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:80-96#"skipped pull, local files unchanged"`).
 2. **Working copy.** The hub branch is fetched into `stateDir/tmp/pull`
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:97-102#"PULL_TEMP_LABEL)"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:98-103#"PULL_TEMP_LABEL)"`).
    A failing `git ls-remote` raises `RemoteUnavailableError` (exit 4); in
    `run --mode sync` that one error turns the tick into a push-only run
    instead of failing it
    (`packages/agent-memory-sync/src/commands/run.ts:331-334#"notes: [...(pushResult.notes || []), diagnostic]"`).
 3. **Checkout check, exit 7.** Before any merge, the fetched tree is
    compared with the base snapshot per destination
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:143-144#"assertReliableCheckout({"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:144-145#"assertReliableCheckout({"`).
    A tracked path that is absent from the working copy counts as lost, a
    tracked non-empty path that is present with zero bytes counts as
    emptied, and lost plus emptied is held to the mass-delete thresholds
@@ -98,7 +98,7 @@ flowchart TD
    (`packages/agent-memory-sync/src/memory-sync/guards.ts:429-431#"return null;"`).
    With `--accept-mass-delete` the pull calls `assertOverridableCheckout`
    instead
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:136-137#"assertOverridableCheckout({"`),
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:137-138#"assertOverridableCheckout({"`),
    which refuses only a finding with emptied paths; lost paths then reach
    the plan as deletions.
 4. **Plan.** The merge builds the full list of writes and removals before
@@ -107,12 +107,12 @@ flowchart TD
    (see [base-snapshot-lifecycle.md](base-snapshot-lifecycle.md)).
 5. **Plan guard, exit 9.** `assertNoRemoteMassDelete` counts the plan's
    deletions against the base snapshot, for a dry run too
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:385-390#"acceptMassDelete: options.acceptMassDelete"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:386-391#"acceptMassDelete: options.acceptMassDelete"`).
 6. **Collectability, exit 12.** A planned path that exists on disk but was
    not collected as a regular sync file (a symlink, a directory, a case or
    Unicode variant of the hub name, a file created after collection) stops
    the run before any snapshot is written
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:403-413#"aside and run the pull again"`,
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:402-416#"aside and "`,
    `packages/agent-memory-sync/src/memory-sync/pre-apply-snapshot.ts:309-311#"return entry.remoteRelativePath;"`).
    Stopping here keeps a persistent cause from rotating older snapshot
    generations away on every retry.
@@ -121,19 +121,20 @@ flowchart TD
    its configured source down, and a symbolic link in a component below that
    source stops the run (`findLinkedWriteTarget`, the walk `restore` also
    uses)
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:427#"findLinkedWriteTarget("`,
-   `packages/agent-memory-sync/src/memory-sync/pull.ts:431-434#"then run the pull again"`).
-   The source itself and everything above it are exempt (a configured source
-   that is itself a link keeps working). Writing a peer's new file below such
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:440#"findLinkedWriteTarget("`,
+   `packages/agent-memory-sync/src/memory-sync/pull.ts:445-448#"then run the pull again"`).
+   The source itself and everything above it are exempt, and so is any
+   configured source, also one nested in another entry's source (a configured
+   source that is itself a link keeps working). Writing a peer's new file below such
    a link would send it outside the destination, so nothing is written or
    removed in any destination, no snapshot is taken and the base does not
    move. A dry run returns after this check, and refuses the plan the real
    run refuses.
 8. **Pre-apply snapshots.** Every destination in which the plan removes or
    overwrites a file is copied to `stateDir/snapshots/<destination>/<id>`
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:455#"snapshotAffectedDestinations(config, plan"`);
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:469#"snapshotAffectedDestinations(config, plan"`);
    a destination the plan only adds to is not
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:625-626#"!entry.overwrite"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:639-640#"!entry.overwrite"`).
    Writing a generation removes the oldest ones beyond `snapshotGenerations`
    (default 3) for that destination
    (`packages/agent-memory-sync/src/memory-sync/pre-apply-snapshot.ts:217-222#"rmSync(entry.dir"`,
@@ -142,16 +143,16 @@ flowchart TD
    write. Which paths it must hold is decided from the disk at that moment,
    not from the earlier collection, so a file that appeared since the
    collection must be in it as well
-   (`packages/agent-memory-sync/src/memory-sync/pull.ts:680-684#"if (!pathExistsOnDisk(entry.localAbsolutePath)) {"`,
-   `packages/agent-memory-sync/src/memory-sync/pull.ts:464-470#"if (snapshotProblem) {"`).
+   (`packages/agent-memory-sync/src/memory-sync/pull.ts:694-698#"if (!pathExistsOnDisk(entry.localAbsolutePath)) {"`,
+   `packages/agent-memory-sync/src/memory-sync/pull.ts:478-484#"if (snapshotProblem) {"`).
 10. **Apply, exit 13.** A write or removal that throws part way stops the
     loop. The error names what was already applied and the snapshot
     generations that hold the previous content; the base snapshot has not
     moved
-    (`packages/agent-memory-sync/src/memory-sync/pull.ts:496-517#"throw new PartialApplyError("`).
+    (`packages/agent-memory-sync/src/memory-sync/pull.ts:510-531#"throw new PartialApplyError("`).
 11. **Base write.** Only now are the base snapshot and `state.json`
     written and the working copy removed
-    (`packages/agent-memory-sync/src/memory-sync/pull.ts:547-551#"stateStore.clearTemp(PULL_TEMP_LABEL);"`).
+    (`packages/agent-memory-sync/src/memory-sync/pull.ts:561-565#"stateStore.clearTemp(PULL_TEMP_LABEL);"`).
 
 ## Push: the order of checks
 
@@ -166,13 +167,13 @@ flowchart TD
    (`packages/agent-memory-sync/src/memory-sync/push.ts:273-274#"acceptRemoteDeletions({"`)
    and adopts the hub's deletions locally behind its own chain:
    collectability (exit 12)
-   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:159-161#"throw new AdoptionSnapshotNotIntactError("`),
+   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:180#"throw new AdoptionSnapshotNotIntactError("`),
    a pre-apply snapshot per affected destination
-   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:177-191#"snapshots.push(written.id);"`),
+   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:195-209#"snapshots.push(written.id);"`),
    the read-back (exit 12)
-   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:207-213#"throw new AdoptionSnapshotNotIntactError("`),
+   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:225-231#"throw new AdoptionSnapshotNotIntactError("`),
    the local removals (exit 13 on a failure part way)
-   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:225-229#"throw new PartialApplyError("`),
+   (`packages/agent-memory-sync/src/memory-sync/accept-remote-deletions.ts:243-247#"throw new PartialApplyError("`),
    and the base update.
 3. **Plan guard, exit 5, per snapshot.** Each snapshot (queued ones first,
    then the current one) is merged into the working copy and staged; the
@@ -245,17 +246,17 @@ Without `--path` it needs `--yes` or `--dry-run`
 `restore <profile> <destination> --from-commit|--from-snapshot` replaces a
 whole destination, removals included. It refuses with exit 12, before any
 snapshot or write, when a target path cannot be written or removed
-(`packages/agent-memory-sync/src/commands/restore.ts:513-514#"throw new RestoreDestinationNotWritableError("`)
+(`packages/agent-memory-sync/src/commands/restore.ts:519#"throw new RestoreDestinationNotWritableError("`)
 or when a path it writes and a path it removes are the same file on the
 filesystem
-(`packages/agent-memory-sync/src/commands/restore.ts:534-535#"throw new RestoreDestinationNotWritableError("`).
+(`packages/agent-memory-sync/src/commands/restore.ts:538-539#"throw new RestoreDestinationNotWritableError("`).
 It then snapshots the destination's current files and writes; unlike pull,
 it does not read that snapshot back before writing
-(`packages/agent-memory-sync/src/commands/restore.ts:560-567#"generations: runConfig.snapshotGenerations"`).
+(`packages/agent-memory-sync/src/commands/restore.ts:564-571#"generations: runConfig.snapshotGenerations"`).
 Its removals are not counted against the mass-delete thresholds: every
 file in the destination that the source does not hold is removed
 (`packages/agent-memory-sync/src/commands/restore.ts:465-466#"!sourcePaths.has(file.remoteRelativePath)"`,
-`packages/agent-memory-sync/src/commands/restore.ts:585-586#"rmSync(file.absolutePath, { force: true });"`).
+`packages/agent-memory-sync/src/commands/restore.ts:589-590#"rmSync(file.absolutePath, { force: true });"`).
 
 ## What breaks it
 
@@ -269,5 +270,4 @@ file in the destination that the source does not hold is removed
   truncated in place would be adopted as the hub's real content.
 - Skipping the write-through-link walk on the pull plan: a peer's new file
   below a directory that is a link to outside the destination would be
-  written straight through the link, and a removal reached through a link
-  would delete outside the destination.
+  written straight through the link.

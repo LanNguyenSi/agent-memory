@@ -4,7 +4,8 @@ const {
   collectLocalSyncFiles,
   filterUnmappedBaseMap,
   findLinkedWriteTarget,
-  isSymbolicLinkPath,
+  findLinkCause,
+  configuredSourcePaths,
   mapRemotePathToLocalAbsolute,
   mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,
@@ -395,37 +396,50 @@ async function performPull(config: PullConfig, options: PullOptions) {
   // write one more generation and drop one more of the older ones while still
   // failing at the read-back below. Evaluated for a dry run too, ahead of the
   // dry-run return: --dry-run must not preview a plan the real run refuses.
+  // A configured source that is itself a link stays usable also where it lies
+  // below another entry's source; see findLinkedWriteTarget.
+  const sourcePaths = configuredSourcePaths(resolvedSyncPathEntries);
   const uncollectedPath = findUncollectedPlanPath(plan, localFiles);
   if (uncollectedPath !== null) {
     const uncollectedEntry = plan.find((entry) => entry.remoteRelativePath === uncollectedPath);
+    const linkPath =
+      uncollectedEntry === undefined
+        ? null
+        : findLinkCause(
+            { absolutePath: uncollectedEntry.localAbsolutePath, sourceRoot: uncollectedEntry.sourceRoot },
+            sourcePaths
+          );
     const linkNote =
-      uncollectedEntry !== undefined && isSymbolicLinkPath(uncollectedEntry.localAbsolutePath)
-        ? "That path is a symbolic link, so replace it with a regular file or directory. "
-        : "";
+      linkPath === null ? "" : `${linkPath} is a symbolic link, so replace it with a regular file or directory. `;
+    const advice =
+      linkPath === null
+        ? `run the pull again first. Only if it stops again at the same path, move ${uncollectedPath} aside and ` +
+          "run the pull again"
+        : "replace the link, then run the pull again";
     throw new AdoptionSnapshotNotIntactError(
       `pull stopped: ${uncollectedPath} exists on disk but is not a regular file the sync collects ` +
         "(a symlink, a directory, a file whose name differs from the hub path only by case or Unicode " +
         "normalization, or a file created after the run collected its files), so no pre-apply snapshot can hold " +
         `a copy of it. ${linkNote}No local file was written or removed, no snapshot was written and the base ` +
-        "snapshot was not moved; run the pull again first. Only if it stops again at the same path, move " +
-        `${uncollectedPath} aside and run the pull again`
+        `snapshot was not moved; ${advice}`
     );
   }
 
-  // A symbolic link anywhere below a configured source, and above a path this
-  // plan writes or removes, would send that write outside the destination (a
-  // removal reached through it deletes outside as well). The component walk is
-  // shared with restore (findLinkedWriteTarget in ./config.ts): it looks only
-  // at the components below each path's configured source, so a source that
-  // is itself a link, and everything above it, keep working. This runs over
-  // the whole plan before the dry-run return and before any snapshot, so
-  // --dry-run refuses the plan the real run would refuse and a persistent
-  // link stops every scheduled pull (and with it the push of a `sync`)
-  // without writing a snapshot generation and rotating an older one away on
-  // each tick. Nothing has been touched, so the workspace and the base
+  // A symbolic link below a configured source, and above a path this plan
+  // writes, would send that write outside the destination. Removals are walked
+  // too, as a precaution. The component walk is shared with restore
+  // (findLinkedWriteTarget in ./config.ts): it looks only at the components
+  // below each path's configured source and passes configured sources, so a
+  // source that is itself a link, and everything above it, keep working. This
+  // runs over the whole plan before the dry-run return and before any
+  // snapshot, so --dry-run refuses the plan the real run would refuse and a
+  // persistent link stops every scheduled pull (and with it the push of a
+  // `sync`) without writing a snapshot generation and rotating an older one
+  // away on each tick. Nothing has been touched, so the workspace and the base
   // snapshot are as this run found them and the same command can be repeated.
   const linkedTarget = findLinkedWriteTarget(
-    plan.map((entry) => ({ absolutePath: entry.localAbsolutePath, sourceRoot: entry.sourceRoot }))
+    plan.map((entry) => ({ absolutePath: entry.localAbsolutePath, sourceRoot: entry.sourceRoot })),
+    sourcePaths
   );
   if (linkedTarget) {
     throw new AdoptionSnapshotNotIntactError(

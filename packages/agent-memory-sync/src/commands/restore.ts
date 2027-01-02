@@ -15,7 +15,7 @@ const { acquireStateDirLock } = require("../memory-sync/lock");
 const {
   collectLocalSyncFiles,
   findLinkedWriteTarget,
-  isSymbolicLinkPath,
+  findLinkCause,
   mapRemotePathToLocalTarget,
   resolveSyncPathEntries
 } = require("../memory-sync/config");
@@ -504,18 +504,22 @@ async function restoreDestination(
     removable.map((file: { absolutePath: string }) => file.absolutePath)
   );
   if (blocked) {
-    // A link that stopped the write is not a plain file to fix the
-    // permissions on: it has to be replaced. The general remediation stays
-    // for every other cause (a read-only directory, a file that is not
-    // writable, a parent that is not a directory).
-    const linkNote = isSymbolicLinkPath(blocked.absolutePath)
-      ? "That path is a symbolic link, so replace the link with a regular file or directory. "
-      : "";
+    // Where a link is the cause, the advice is to replace it: fixing the
+    // permissions or the entry would act on what it points at. A path to be
+    // removed was collected, and collection never goes through a link, so
+    // only the write targets are looked up.
+    const target = resolvedSourceFiles.find(
+      (file: { absolutePath: string }) => file.absolutePath === blocked.absolutePath
+    );
+    const linkPath = target === undefined ? null : findLinkCause(target);
+    const advice =
+      linkPath === null
+        ? "Fix the permissions or the entry at that path"
+        : `${linkPath} is a symbolic link, so replace the link with a regular file or directory`;
     throw new RestoreDestinationNotWritableError(
       `restore stopped: ${blocked.absolutePath} ${blocked.reason}. No file was written or removed and no pre-apply ` +
         "snapshot was taken, so every existing snapshot generation is still there. " +
-        linkNote +
-        "Fix the permissions or the entry at that path, then run the restore again"
+        `${advice}, then run the restore again`
     );
   }
 
