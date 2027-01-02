@@ -190,3 +190,42 @@ test("accept-mass-delete: a linked directory behind a lost path is named, not th
   assert.doesNotMatch(result.stderr, /aside/);
   assert.equal(fs.readdirSync(outside).length, 10, "nothing was removed through the link");
 });
+
+test("accept-mass-delete: a linked nested source is not named for a link below it", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const root = createSandbox("accept-stuck-nested-source");
+  const remoteDir = initBareRemote(root);
+  const s = createSpoke(root, remoteDir, "spoke-s");
+  const peer = createSpoke(root, remoteDir, "spoke-peer");
+  const source = path.join(s.workspace, "notes", "sub");
+  const real = path.join(root, "real");
+  fs.mkdirSync(real);
+  try {
+    fs.symlinkSync(real, source);
+  } catch {
+    t.skip("symlinks are not available on this platform");
+    return;
+  }
+  const config = JSON.parse(fs.readFileSync(s.configPath, "utf8"));
+  config.syncPaths.push({ source, destination: "notes/sub", kind: "directory" });
+  writeProjectConfig(s.configPath, config);
+  for (let index = 0; index < 10; index += 1) {
+    writeText(path.join(source, `T${index}.md`), `t${index}\n`);
+  }
+  run(s, []);
+  runCli(["run", peer.name, "--config", peer.configPath, "--mode", "pull", "--output", "json"]);
+  for (let index = 0; index < 5; index += 1) {
+    fs.rmSync(path.join(peer.workspace, "notes", "sub", `T${index}.md`));
+  }
+  run(peer, ["--allow-mass-delete"]);
+  const stuck = path.join(source, "T0.md");
+  fs.rmSync(stuck);
+  fs.symlinkSync(path.join(root, "nowhere.md"), stuck);
+
+  const result = run(s, ["--accept-mass-delete"], true);
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, /notes\/sub\/T0\.md exists on disk but is not a regular file the sync collects/);
+  assert.ok(result.stderr.includes(`${stuck} is a symbolic link, so replace it with a`), result.stderr);
+});

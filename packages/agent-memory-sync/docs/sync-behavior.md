@@ -154,12 +154,17 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
 - **A pull never writes or deletes through a link inside a destination**:
   before it writes, removes or snapshots anything, and for a `--dry-run` too,
   `pull` runs the same component walk over every path its plan writes or
-  removes, from each path's configured source down, so a link there is caught
-  with the same exemptions (a configured source that is itself a link, and
-  links above it, keep working). A configured source that is a link also
-  passes where it lies below another entry's source, in either order of the
-  entries; links below it are refused (`restore` refuses such a nested source).
-  A peer that adds a new file below a linked directory would otherwise have
+  removes, from a configured source down, so a link there is caught with the
+  same exemptions (a configured source that is itself a link, and links above
+  it, keep working). Where `syncPaths` entries are nested, the walk starts at
+  the deepest source among the entries that map this same hub path to this
+  same local file, in either order of the entries. So a nested source that is
+  a link, or lies below one, works when both entries give the file the same
+  hub path; under a hub path that only the outer entry maps to it (the two
+  destinations differ) the link is refused. Links below the walk's start are
+  refused. `restore` differs: it walks from the source of the entry that
+  claims the path, and so refuses a nested linked source under an outer entry
+  listed first. A peer that adds a new file below a linked directory would otherwise have
   the pull write it outside the destination. Removals are walked too, as a
   precaution. The pull
   stops with `12`, names the link and says to replace it, writes and removes

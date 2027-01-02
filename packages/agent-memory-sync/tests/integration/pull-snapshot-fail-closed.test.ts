@@ -587,43 +587,120 @@ test("pull: a linked directory behind an uncollected path is named, with no advi
   assert.equal(readText(path.join(outside, "new.md")), "outside\n");
 });
 
-// One entry nested in another, the outer one listed first: it claims the hub
-// paths of the inner one, whose configured source is a link of the operator's
-// own and must not be refused. A link below that source still is.
-const nestedSources: Array<{
+// One syncPaths entry nested in another. A link is the operator's own, and is
+// written through, only when it is the source, or lies above the source, of an
+// entry that maps this same hub path to this same local path. Every other link
+// is refused, whichever entry claims the path.
+interface NestedCase {
   label: string;
-  inner: { source: string; kind: "file" | "directory" };
-  hubPath: string;
-  written: string;
-}> = [
-  {
-    label: "a linked directory source",
-    inner: { source: "notes/sub", kind: "directory" },
-    hubPath: "notes/sub/a.md",
-    written: "a.md"
-  },
-  {
-    label: "a linked file source",
-    inner: { source: "notes/MEMORY.md", kind: "file" },
-    hubPath: "notes/MEMORY.md",
-    written: "MEMORY.md"
-  }
-];
+  entries: Array<{ source: string; destination: string; kind: "file" | "directory" }>;
+  // The link, relative to the workspace, and where below real/ or outside/ it
+  // points; `local` are files present before the first push.
+  link: string;
+  target: string;
+  local: string[];
+  // Peer commits, in order: `written` is where the pull puts the file, or
+  // where it must not appear when `refused` names the link.
+  steps: Array<{ hubPath: string; written: string; refused?: string }>;
+}
 
-for (const nested of nestedSources) {
+const nestedCases: NestedCase[] = [];
+
+for (const nestedFirst of [false, true]) {
+  const order = nestedFirst ? "nested first" : "outer first";
+  for (const same of [true, false]) {
+    const destination = same ? "notes/a/sub" : "other";
+    const entries: NestedCase["entries"] = [
+      { source: "notes", destination: "notes", kind: "directory" },
+      { source: "notes/a/sub", destination, kind: "directory" }
+    ];
+    if (nestedFirst) {
+      entries.reverse();
+    }
+    const label = `${order}, ${same ? "same" : "differing"} destination`;
+    for (const position of ["at", "above"] as const) {
+      const linked = position === "at" ? "notes/a/sub" : "notes/a";
+      nestedCases.push({
+        label: `${label}, link ${position} the nested source`,
+        entries,
+        link: linked,
+        target: "real/linked",
+        local: ["notes/a/sub/first.md"],
+        steps: [
+          { hubPath: `${destination}/new.md`, written: "notes/a/sub/new.md" },
+          // Under the outer entry's hub path the nested source says nothing
+          // about the link.
+          ...(same ? [] : [{ hubPath: "notes/a/sub/outer.md", written: "notes/a/sub/outer.md", refused: linked }])
+        ]
+      });
+    }
+    nestedCases.push({
+      label: `${label}, link below the nested source`,
+      entries,
+      link: "notes/a/sub/deeper",
+      target: "outside/deeper",
+      local: ["notes/a/sub/first.md"],
+      steps: [
+        {
+          hubPath: `${destination}/deeper/new.md`,
+          written: "notes/a/sub/deeper/new.md",
+          refused: "notes/a/sub/deeper"
+        }
+      ]
+    });
+  }
+  const fileEntries: NestedCase["entries"] = [
+    { source: "notes", destination: "notes", kind: "directory" },
+    { source: "notes/MEMORY.md", destination: "notes/MEMORY.md", kind: "file" }
+  ];
+  nestedCases.push({
+    label: `${order}, a linked file source`,
+    entries: nestedFirst ? [...fileEntries].reverse() : fileEntries,
+    link: "notes/MEMORY.md",
+    target: "real/MEMORY.md",
+    local: ["notes/MEMORY.md"],
+    steps: [{ hubPath: "notes/MEMORY.md", written: "notes/MEMORY.md" }]
+  });
+}
+
+// The whole workspace as one source beside a linked one: the same local file
+// is `proj/x.md` under one entry's destination only.
+nestedCases.push({
+  label: "the workspace as a source beside a linked one",
+  entries: [
+    { source: ".", destination: "memory", kind: "directory" },
+    { source: "proj", destination: "projects", kind: "directory" }
+  ],
+  link: "proj",
+  target: "real/proj",
+  local: ["n0.md"],
+  steps: [
+    { hubPath: "projects/x.md", written: "proj/x.md" },
+    { hubPath: "memory/proj/y.md", written: "proj/y.md", refused: "proj" }
+  ]
+});
+
+for (const nested of nestedCases) {
   for (const mode of ["pull", "sync"]) {
-    test(`${mode} applies into ${nested.label} nested in an earlier entry`, (t: { skip: (reason: string) => void }) => {
-      const root = createSandbox("pull-fc-nested-source");
+    test(`${mode} with nested entries: ${nested.label}`, (t: { skip: (reason: string) => void }) => {
+      const root = createSandbox("pull-fc-nested");
       const remoteDir = initBareRemote(root);
       const workspace = path.join(root, "workspace");
-      const real = path.join(root, "real");
       const configPath = path.join(root, "config.json");
-      writeText(path.join(workspace, "notes", "n0.md"), "notes 0\n");
-      writeText(path.join(real, nested.written), "first\n");
-      const source = path.join(workspace, nested.inner.source);
-      const target = nested.inner.kind === "file" ? path.join(real, nested.written) : real;
-      if (!symlinkOrSkip(t, target, source)) {
+      const link = path.join(workspace, nested.link);
+      const target = path.join(root, nested.target);
+      // The linked thing is a file exactly when a local file has its name.
+      if (nested.local.includes(nested.link)) {
+        writeText(target, "first\n");
+      } else {
+        fs.mkdirSync(target, { recursive: true });
+      }
+      fs.mkdirSync(path.dirname(link), { recursive: true });
+      if (!symlinkOrSkip(t, target, link)) {
         return;
+      }
+      for (const file of nested.local) {
+        writeText(path.join(workspace, file), "first\n");
       }
       writeProjectConfig(configPath, {
         profile: "default",
@@ -632,40 +709,84 @@ for (const nested of nestedSources) {
         branch: "main",
         repositorySubdir: "shared",
         stateDir: path.join(root, "state"),
-        syncPaths: [
-          { source: "notes", destination: "notes", kind: "directory" },
-          { source: nested.inner.source, destination: nested.inner.source, kind: nested.inner.kind }
-        ]
+        syncPaths: nested.entries
       });
       runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
-      const peerAdds = (hubPath: string, peerName: string) => {
-        const peer = cloneRemote(remoteDir, root, peerName);
-        writeText(path.join(peer, "shared", hubPath), "from the hub\n");
+      const peer = cloneRemote(remoteDir, root, "peer-nested");
+      const hubHead = () => git(["rev-parse", "main"], remoteDir);
+
+      for (const step of nested.steps) {
+        git(["pull", "--ff-only", "origin", "main"], peer);
+        writeText(path.join(peer, "shared", step.hubPath), "from the hub\n");
         git(["add", "-A"], peer);
-        git(["commit", "-m", `peer writes ${hubPath}`], peer);
+        git(["commit", "-m", `peer writes ${step.hubPath}`], peer);
         git(["push", "origin", "HEAD:main"], peer);
-      };
-      const run = () =>
-        runCli(["run", "default", "--config", configPath, "--mode", mode, "--output", "json"], { expectFailure: true });
+        const headBefore = hubHead();
 
-      peerAdds(nested.hubPath, "peer-nested");
-      const applied = run();
+        const result = runCli(["run", "default", "--config", configPath, "--mode", mode, "--output", "json"], {
+          expectFailure: true
+        });
 
-      assert.equal(applied.status, 0, applied.stderr);
-      assert.equal(readText(path.join(real, nested.written)), "from the hub\n");
-      assert.equal(fs.lstatSync(source).isSymbolicLink(), true, "the source link is intact");
-
-      if (nested.inner.kind === "directory") {
-        const outside = path.join(root, "outside");
-        fs.mkdirSync(outside);
-        fs.symlinkSync(outside, path.join(real, "deeper"));
-        peerAdds("notes/sub/deeper/new.md", "peer-nested-deeper");
-        const refused = run();
-
-        assert.equal(refused.status, 12, refused.stderr);
-        assert.match(refused.stderr, new RegExp(`${escapeRegExp(path.join(source, "deeper"))} is a symbolic link`));
-        assert.deepEqual(outsideEntries(outside), []);
+        const written = path.join(workspace, step.written);
+        if (step.refused === undefined) {
+          assert.equal(result.status, 0, result.stderr);
+          assert.equal(readText(written), "from the hub\n");
+        } else {
+          assert.equal(result.status, 12, result.stderr);
+          assert.match(
+            result.stderr,
+            new RegExp(`${escapeRegExp(path.join(workspace, step.refused))} is a symbolic link`)
+          );
+          assert.equal(fs.existsSync(written), false, "nothing was written through the link");
+          assert.equal(hubHead(), headBefore, "the hub is unchanged");
+        }
       }
+      assert.equal(fs.lstatSync(link).isSymbolicLink(), true, "the link is intact");
     });
   }
 }
+
+// What stopped a run below a linked nested source is what lies below it, never
+// the source itself.
+test("pull: a link below a linked nested source is the one the uncollected stop names", (t: {
+  skip: (reason: string) => void;
+}) => {
+  const root = createSandbox("pull-fc-nested-cause");
+  const remoteDir = initBareRemote(root);
+  const workspace = path.join(root, "workspace");
+  const configPath = path.join(root, "config.json");
+  const real = path.join(root, "real");
+  const source = path.join(workspace, "notes", "sub");
+  writeText(path.join(workspace, "notes", "n0.md"), "notes 0\n");
+  fs.mkdirSync(real);
+  if (!symlinkOrSkip(t, real, source)) {
+    return;
+  }
+  writeProjectConfig(configPath, {
+    profile: "default",
+    rootDir: workspace,
+    remoteUrl: remoteDir,
+    branch: "main",
+    repositorySubdir: "shared",
+    stateDir: path.join(root, "state"),
+    syncPaths: [
+      { source: "notes", destination: "notes", kind: "directory" },
+      { source: "notes/sub", destination: "notes/sub", kind: "directory" }
+    ]
+  });
+  runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
+  const peer = cloneRemote(remoteDir, root, "peer-nested-cause");
+  writeText(path.join(peer, "shared", "notes", "sub", "n7.md"), "from the hub\n");
+  git(["add", "-A"], peer);
+  git(["commit", "-m", "peer adds n7"], peer);
+  git(["push", "origin", "HEAD:main"], peer);
+  fs.symlinkSync(path.join(root, "nowhere.md"), path.join(real, "n7.md"));
+
+  const result = runCli(["run", "default", "--config", configPath, "--mode", "pull", "--output", "json"], {
+    expectFailure: true
+  });
+
+  assert.equal(result.status, 12, result.stderr);
+  assert.match(result.stderr, /exists on disk but is not a regular file the sync collects/);
+  assert.match(result.stderr, new RegExp(`${escapeRegExp(path.join(source, "n7.md"))} is a symbolic link`));
+});

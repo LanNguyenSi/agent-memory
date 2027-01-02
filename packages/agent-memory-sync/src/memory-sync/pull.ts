@@ -5,7 +5,6 @@ const {
   filterUnmappedBaseMap,
   findLinkedWriteTarget,
   findLinkCause,
-  configuredSourcePaths,
   mapRemotePathToLocalAbsolute,
   mapRemotePathToLocalTarget,
   normalizeRemoteRelativePath,
@@ -296,10 +295,10 @@ async function performPull(config: PullConfig, options: PullOptions) {
     plan.push({
       remoteRelativePath,
       localAbsolutePath: mappedTarget.absolutePath,
-      // The source of the syncPaths entry that claimed this path, so the link
-      // guard below can tell the configured components from the ones below
-      // them (a configured source that is itself a link must keep working).
-      sourceRoot: mappedTarget.sourceRoot,
+      // Where the link guard below starts: the most specific configured
+      // source for this hub path, so that a configured source that is itself
+      // a link keeps working and every link below it is refused.
+      walkRoot: mappedTarget.walkRoot,
       content: mergeResult.content,
       // A write onto a file that is already there replaces bytes that exist
       // nowhere else once it lands, which is what makes it worth a snapshot;
@@ -396,19 +395,13 @@ async function performPull(config: PullConfig, options: PullOptions) {
   // write one more generation and drop one more of the older ones while still
   // failing at the read-back below. Evaluated for a dry run too, ahead of the
   // dry-run return: --dry-run must not preview a plan the real run refuses.
-  // A configured source that is itself a link stays usable also where it lies
-  // below another entry's source; see findLinkedWriteTarget.
-  const sourcePaths = configuredSourcePaths(resolvedSyncPathEntries);
   const uncollectedPath = findUncollectedPlanPath(plan, localFiles);
   if (uncollectedPath !== null) {
     const uncollectedEntry = plan.find((entry) => entry.remoteRelativePath === uncollectedPath);
     const linkPath =
       uncollectedEntry === undefined
         ? null
-        : findLinkCause(
-            { absolutePath: uncollectedEntry.localAbsolutePath, sourceRoot: uncollectedEntry.sourceRoot },
-            sourcePaths
-          );
+        : findLinkCause({ absolutePath: uncollectedEntry.localAbsolutePath, sourceRoot: uncollectedEntry.walkRoot });
     const linkNote =
       linkPath === null ? "" : `${linkPath} is a symbolic link, so replace it with a regular file or directory. `;
     const advice =
@@ -429,17 +422,17 @@ async function performPull(config: PullConfig, options: PullOptions) {
   // writes, would send that write outside the destination. Removals are walked
   // too, as a precaution. The component walk is shared with restore
   // (findLinkedWriteTarget in ./config.ts): it looks only at the components
-  // below each path's configured source and passes configured sources, so a
-  // source that is itself a link, and everything above it, keep working. This
-  // runs over the whole plan before the dry-run return and before any
+  // below each path's walk root (see mapRemotePathToLocalTarget), so a
+  // configured source that is itself a link, and everything above it, keep
+  // working. This runs
+  // over the whole plan before the dry-run return and before any
   // snapshot, so --dry-run refuses the plan the real run would refuse and a
   // persistent link stops every scheduled pull (and with it the push of a
   // `sync`) without writing a snapshot generation and rotating an older one
   // away on each tick. Nothing has been touched, so the workspace and the base
   // snapshot are as this run found them and the same command can be repeated.
   const linkedTarget = findLinkedWriteTarget(
-    plan.map((entry) => ({ absolutePath: entry.localAbsolutePath, sourceRoot: entry.sourceRoot })),
-    sourcePaths
+    plan.map((entry) => ({ absolutePath: entry.localAbsolutePath, sourceRoot: entry.walkRoot }))
   );
   if (linkedTarget) {
     throw new AdoptionSnapshotNotIntactError(
@@ -611,7 +604,7 @@ function keepPreviousBaseEntries(
 interface PullPlanEntry {
   remoteRelativePath: string;
   localAbsolutePath: string;
-  sourceRoot: string;
+  walkRoot: string;
   content: string | null;
   overwrite: boolean;
 }

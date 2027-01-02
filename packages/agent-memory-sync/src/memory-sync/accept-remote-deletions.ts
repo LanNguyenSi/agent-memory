@@ -149,14 +149,14 @@ function acceptRemoteDeletions(input: {
   // path, so the read-back below would refuse it anyway, and the cause is
   // persistent: every retry or scheduled tick would write one more generation
   // and rotate one more of the older ones away before stopping at the same place.
-  const lostEntries: Array<{ remoteRelativePath: string; localAbsolutePath: string; sourceRoot: string }> = [];
+  const lostEntries: Array<{ remoteRelativePath: string; localAbsolutePath: string; walkRoot: string }> = [];
   for (const lostPath of lostPaths) {
     const target = mapRemotePathToLocalTarget(input.config, lostPath, resolvedEntries);
     if (target) {
       lostEntries.push({
         remoteRelativePath: lostPath,
         localAbsolutePath: target.absolutePath,
-        sourceRoot: target.sourceRoot
+        walkRoot: target.walkRoot
       });
     }
   }
@@ -168,7 +168,7 @@ function acceptRemoteDeletions(input: {
         ? null
         : findLinkCause({
             absolutePath: uncollectedEntry.localAbsolutePath,
-            sourceRoot: uncollectedEntry.sourceRoot
+            sourceRoot: uncollectedEntry.walkRoot
           });
     const linkNote =
       linkPath === null ? "" : `${linkPath} is a symbolic link, so replace it with a regular file or directory. `;

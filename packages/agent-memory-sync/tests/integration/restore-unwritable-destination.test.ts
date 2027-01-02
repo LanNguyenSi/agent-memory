@@ -500,7 +500,15 @@ test("restore (destination form) names a linked directory behind a read-only fil
 
 // pull passes a configured source nested in another entry's source; restore
 // refuses that layout, whichever entry claims the path.
-test("restore refuses a linked source nested in an earlier entry", (t: { skip: (reason: string) => void }) => {
+for (const form of ["file", "destination"] as const) {
+  test(`restore (${form} form) refuses a linked source nested in an earlier entry`, (t: {
+    skip: (reason: string) => void;
+  }) => {
+    restoreIntoNestedSource(t, form);
+  });
+}
+
+function restoreIntoNestedSource(t: { skip: (reason: string) => void }, form: "file" | "destination"): void {
   const root = createSandbox("restore-nested-source");
   const remoteDir = initBareRemote(root);
   const workspaceRoot = path.join(root, "workspace");
@@ -528,10 +536,11 @@ test("restore refuses a linked source nested in an earlier entry", (t: { skip: (
   runCli(["run", "default", "--config", configPath, "--mode", "push", "--output", "json"]);
   const sha = git(["rev-parse", "HEAD"], cloneRemote(remoteDir, root, "inspect")).trim();
 
-  const result = runCli(["restore", sha, "--config", configPath, "--yes", "--output", "json"], {
+  const selected = form === "file" ? [sha] : ["default", "notes", "--from-commit", sha];
+  const result = runCli(["restore", ...selected, "--config", configPath, "--yes", "--output", "json"], {
     expectFailure: true
   });
 
   assert.equal(result.status, 12, result.stderr);
   assert.ok(result.stderr.includes(`restore stopped: ${link} is a symbolic link`), result.stderr);
-});
+}
