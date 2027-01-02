@@ -88,7 +88,7 @@ the pre-apply snapshot store and the lock add the other two entries.
 ## Exit codes
 
 Every refusal is a `CliError` subclass with its own default exit code
-(`packages/agent-memory-sync/src/errors.ts:232-248#"formatErrorMessage"`).
+(`packages/agent-memory-sync/src/errors.ts:234-250#"formatErrorMessage"`).
 
 | Code | Raised as                                                              | Meaning                                                                                                                                                                                                                         |
 | ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

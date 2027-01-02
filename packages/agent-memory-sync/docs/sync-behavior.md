@@ -141,8 +141,9 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   snapshot; replace the link with a regular file or directory and run it
   again. A configured source that is itself a link, a file or a directory,
   keeps working, as do links above it. The destination form runs this after
-  the two checks above, so a dangling link or a link to a file it would
-  remove is reported in their words. The check covers links present when it
+  the two checks above, so any link that the writability or the alias check
+  already refuses (a dangling one and one to a file it would remove among
+  them) is reported in that check's words. The check covers links present when it
   runs, not one put in place between the check and the write, and not hard
   links. `pull` and `push` are not covered by this check.
 
