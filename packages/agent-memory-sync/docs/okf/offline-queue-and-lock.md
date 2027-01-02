@@ -3,7 +3,7 @@ type: module
 title: Offline queue, replay and escalation, and the state-directory lock
 description: How push queues a snapshot when the hub is unreachable, how the next successful push replays the queue, when a growing queue escalates to exit 6, and how the advisory lock in stateDir/lock.json serialises run, watch and restore (exit 8).
 tags: [queue, replay, escalation, lock, offline, watch, schedule]
-timestamp: 2026-10-13T19:30:31Z
+timestamp: 2027-01-02T07:31:47Z
 sources:
   - packages/agent-memory-sync/src/memory-sync/push.ts
   - packages/agent-memory-sync/src/memory-sync/state-store.ts
@@ -154,7 +154,7 @@ Who takes the lock, and when:
   disk without failing the shutdown
   (`packages/agent-memory-sync/src/commands/watch.ts:356-357#"watch shutdown flush deferred"`).
 - `restore` takes it for its whole run
-  (`packages/agent-memory-sync/src/commands/restore.ts:165-166#"staleMs: runConfig.lockStaleMs"`).
+  (`packages/agent-memory-sync/src/commands/restore.ts:161-162#"staleMs: runConfig.lockStaleMs"`).
 - The `config` subcommands do not take it.
 
 The lock is what keeps one job from removing another job's working copy

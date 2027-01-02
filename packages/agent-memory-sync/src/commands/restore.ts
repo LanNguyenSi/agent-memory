@@ -12,11 +12,7 @@ const path = require("node:path");
 const { loadConfig, requireRemoteUrl, resolveRunConfig } = require("../config/loader");
 const { CliError, RestoreDestinationNotWritableError, RestoreSourceNotFoundError } = require("../errors");
 const { acquireStateDirLock } = require("../memory-sync/lock");
-const {
-  collectLocalSyncFiles,
-  mapRemotePathToLocalAbsolute,
-  resolveSyncPathEntries
-} = require("../memory-sync/config");
+const { collectLocalSyncFiles, mapRemotePathToLocalTarget, resolveSyncPathEntries } = require("../memory-sync/config");
 const { GitClient } = require("../memory-sync/git-client");
 const { readPreApplySnapshot, writePreApplySnapshot } = require("../memory-sync/pre-apply-snapshot");
 const { findAliasedRestorePath } = require("../memory-sync/restore-alias");
@@ -229,11 +225,12 @@ function registerRestoreCommand(program: import("commander").Command): void {
             repoRelativePath: string;
             remoteRelativePath: string;
             absoluteLocalPath: string;
+            sourceRoot: string;
           }> = [];
           for (const repoRelativePath of targetRepoPaths) {
             const remoteRelativePath = repoRelativePath.slice(runConfig.repositorySubdir.length + 1);
-            const absoluteLocalPath = mapRemotePathToLocalAbsolute(runConfig, remoteRelativePath);
-            if (!absoluteLocalPath) {
+            const target = mapRemotePathToLocalTarget(runConfig, remoteRelativePath);
+            if (!target) {
               if (process.platform !== "win32" && remoteRelativePath.includes("\\")) {
                 throw new CliError(
                   `cannot restore '${remoteRelativePath}': it contains a backslash and cannot be mapped to a ` +
@@ -247,8 +244,20 @@ function registerRestoreCommand(program: import("commander").Command): void {
                 3
               );
             }
-            resolvedTargets.push({ repoRelativePath, remoteRelativePath, absoluteLocalPath });
+            resolvedTargets.push({
+              repoRelativePath,
+              remoteRelativePath,
+              absoluteLocalPath: target.absolutePath,
+              sourceRoot: target.sourceRoot
+            });
           }
+
+          refuseLinkedRestoreTargets(
+            resolvedTargets.map(({ absoluteLocalPath, sourceRoot }) => ({
+              absolutePath: absoluteLocalPath,
+              sourceRoot
+            }))
+          );
 
           const restored: Array<{ remoteRelativePath: string; absoluteLocalPath: string; bytes: number }> = [];
 
@@ -463,8 +472,8 @@ async function restoreDestination(
   // then aborted, matching docs/sync-behavior.md's "refused outright" for this case
   // (agent-tasks 73ea60bf).
   const resolvedSourceFiles = sourceFiles.map((file) => {
-    const absolutePath = mapRemotePathToLocalAbsolute(runConfig, file.remoteRelativePath, resolvedEntries);
-    if (!absolutePath) {
+    const target = mapRemotePathToLocalTarget(runConfig, file.remoteRelativePath, resolvedEntries);
+    if (!target) {
       if (process.platform !== "win32" && file.remoteRelativePath.includes("\\")) {
         throw new CliError(
           `cannot restore '${file.remoteRelativePath}': it contains a backslash and cannot be mapped to a ` +
@@ -475,7 +484,7 @@ async function restoreDestination(
       }
       throw new CliError(`cannot map '${file.remoteRelativePath}' to a local sync target. Update syncPaths.`, 3);
     }
-    return { ...file, absolutePath };
+    return { ...file, ...target };
   });
 
   // Checked before the pre-apply copy below, and for a dry run too. A write
@@ -519,6 +528,10 @@ async function restoreDestination(
         "file; for two syncPaths entries, fix the overlapping entries; then run the restore again"
     );
   }
+
+  // After the two checks above, whose messages say more about the links they
+  // already refuse (a dangling one, one to a removable file).
+  refuseLinkedRestoreTargets(resolvedSourceFiles);
 
   if (options.dryRun) {
     for (const file of sourceFiles) {
@@ -583,6 +596,38 @@ async function restoreDestination(
       ...payload.removed.map((p: string) => `${options.dryRun ? "[dry-run] " : ""}remove ${p}`)
     ].join("\n")
   );
+}
+
+// A write follows a symbolic link, so a link at a write target, or at any
+// directory between it and its configured source, would send the restored
+// bytes to wherever the link points. Both restore forms call this with every
+// write target before their first write and for a dry run too. The source
+// itself and everything above it are the operator's configuration and may be
+// links. A link put in place after this check is not seen.
+function refuseLinkedRestoreTargets(targets: Array<{ absolutePath: string; sourceRoot: string }>): void {
+  for (const { absolutePath, sourceRoot } of targets) {
+    let current = sourceRoot;
+    for (const component of path.relative(sourceRoot, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      let isLink: boolean;
+      try {
+        isLink = lstatSync(current).isSymbolicLink();
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") {
+          break;
+        }
+        throw error;
+      }
+      if (isLink) {
+        throw new RestoreDestinationNotWritableError(
+          `restore stopped: ${current} is a symbolic link, so writing ${absolutePath} would follow it. No file ` +
+            "was written or removed and no pre-apply snapshot was taken. Replace the link with a regular file " +
+            "or directory, then run the restore again"
+        );
+      }
+    }
+  }
 }
 
 // The first path a destination restore is about to write or remove that the

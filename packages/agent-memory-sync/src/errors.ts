@@ -201,10 +201,12 @@ class PartialApplyError extends CliError {
   }
 }
 
-// Thrown when a destination restore finds, before it takes its pre-apply copy
-// or touches a file, that a path it must write or remove cannot be written
-// (a read-only directory, a directory where a file is expected, a parent that
-// is not a directory). Same exit code as AdoptionSnapshotNotIntactError, 12,
+// Thrown when a restore stops before it takes a pre-apply copy or touches a
+// file: a destination restore that cannot write or remove a path (a read-only
+// directory, a directory where a file is expected, a parent that is not a
+// directory) or whose write and removal are one file, and either restore form
+// with a symbolic link at a write target or above it inside its configured
+// source. Same exit code as AdoptionSnapshotNotIntactError, 12,
 // for the same reason: the run stopped before writing or removing anything,
 // so repeating it is safe. The cause is persistent, which is the point of
 // stopping early: a restore that took its snapshot first and then failed to

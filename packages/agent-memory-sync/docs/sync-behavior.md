@@ -130,6 +130,22 @@ The [sync flow diagram](architecture.md#6-sync-flow) shows the order of these st
   alias, so it errs on the side of not deleting. On a case-sensitive
   filesystem two files that differ only by case are two inodes and restore as
   before. `pull` and `push` are not covered by this check.
+- **Restores never write through a link inside a destination**: a write
+  follows a symbolic link, so both forms, `restore <sha>` and `restore
+<profile> <destination> --from-commit|--from-snapshot`, look at every write
+  target before the first write, and for a `--dry-run` too. A target is
+  refused when it, or any directory between it and the configured source it
+  belongs to, is a symbolic link, wherever the link points and also when it
+  points at nothing or the file below it does not exist yet. The restore
+  stops with `12`, names the link, writes and removes nothing and takes no
+  snapshot; replace the link with a regular file or directory and run it
+  again. A configured source that is itself a link, a file or a directory,
+  keeps working, as do links above it. The destination form runs this after
+  the two checks above, so any link that the writability or the alias check
+  already refuses (a dangling one and one to a file it would remove among
+  them) is reported in that check's words. The check covers links present when it
+  runs, not one put in place between the check and the write, and not hard
+  links. `pull` and `push` are not covered by this check.
 
 ## Deletion guards
 

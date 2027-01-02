@@ -3,7 +3,7 @@ type: overview
 title: agent-memory-sync overview
 description: Orientation for the agent-memory-sync package. The four commands, the state directory they share, the order one sync tick runs in, and the exit codes, with pointers to the docs that cover each mechanism in depth.
 tags: [overview, agent-memory-sync, cli, state-dir, exit-codes]
-timestamp: 2026-10-13T19:30:31Z
+timestamp: 2027-01-02T07:31:47Z
 sources:
   - packages/agent-memory-sync/src/main.ts
   - packages/agent-memory-sync/src/errors.ts
@@ -88,7 +88,7 @@ the pre-apply snapshot store and the lock add the other two entries.
 ## Exit codes
 
 Every refusal is a `CliError` subclass with its own default exit code
-(`packages/agent-memory-sync/src/errors.ts:232-248#"formatErrorMessage"`).
+(`packages/agent-memory-sync/src/errors.ts:234-250#"formatErrorMessage"`).
 
 | Code | Raised as                                                              | Meaning                                                                                                                                                                                                                         |
 | ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
