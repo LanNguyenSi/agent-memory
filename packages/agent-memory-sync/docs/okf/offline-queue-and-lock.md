@@ -3,7 +3,7 @@ type: module
 title: Offline queue, replay and escalation, and the state-directory lock
 description: How push queues a snapshot when the hub is unreachable, how the next successful push replays the queue, when a growing queue escalates to exit 6, and how the advisory lock in stateDir/lock.json serialises run, watch and restore (exit 8).
 tags: [queue, replay, escalation, lock, offline, watch, schedule]
-timestamp: 2027-01-02T07:31:47Z
+timestamp: 2027-01-02T14:54:58Z
 sources:
   - packages/agent-memory-sync/src/memory-sync/push.ts
   - packages/agent-memory-sync/src/memory-sync/state-store.ts

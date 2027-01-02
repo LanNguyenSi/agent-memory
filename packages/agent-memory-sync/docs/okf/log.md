@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2027-01-02T14:54:58Z, read against the link check of the pull; the statements hold. Re-stamped: base-snapshot-lifecycle.md, config-resolution.md, destructive-write-safety-chain.md, offline-queue-and-lock.md, overview.md, stopped-run-runbook.md.
+
 - 2027-01-02T07:31:47Z, read against the link check of the directory restore; the statements still hold. Re-stamped: base-snapshot-lifecycle.md, config-resolution.md, destructive-write-safety-chain.md, offline-queue-and-lock.md, overview.md, stopped-run-runbook.md.
 
 - 2026-12-15T10:49:04Z, okf-staleness workflow re-synced from the okf-kit 0.29.0

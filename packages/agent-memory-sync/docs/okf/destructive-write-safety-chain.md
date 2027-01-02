@@ -3,7 +3,7 @@ type: invariant
 title: Destructive-write safety chain and its exit codes
 description: The ordered checks a pull, a push and a destination restore pass before they delete or overwrite a local file or publish a deletion, the exit code each refusal carries (5, 7, 9, 12, 13), the mass-delete thresholds, which of --allow-mass-delete and --accept-mass-delete reaches which check, and the restore writes that bypass the chain.
 tags: [guards, mass-delete, pre-apply-snapshot, exit-codes, invariant]
-timestamp: 2027-01-02T07:31:47Z
+timestamp: 2027-01-02T14:54:58Z
 sources:
   - packages/agent-memory-sync/src/memory-sync/pull.ts
   - packages/agent-memory-sync/src/memory-sync/push.ts
